@@ -70,7 +70,8 @@ const TABS: { id: OverviewTab; label: string }[] = [
 
 const BLUEPRINT_PAGE = 12;
 const MAKING_PAGE = 20;
-const PREVIEW_CAP = 2;
+const LIVE_PREVIEWS = 8;
+const SPIN_RADIANS_PER_SECOND = 0.72;
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
@@ -429,14 +430,11 @@ export function overviewMarkup(state: ClientState, data: OverviewData | null, ui
   return `${tabs(ui)}<div class="overview-body">${body}</div>`;
 }
 
-const running = new Map<HTMLCanvasElement, () => void>();
-let stopGrid: (() => void) | null = null;
+let stopPreviews: (() => void) | null = null;
 
 export function releaseOverviewPreviews(): void {
-  for (const stop of running.values()) stop();
-  running.clear();
-  stopGrid?.();
-  stopGrid = null;
+  stopPreviews?.();
+  stopPreviews = null;
 }
 
 function specOf(state: ClientState, name: string, version: number): BlueprintRecord | undefined {
@@ -455,84 +453,6 @@ function frame(camera: THREE.PerspectiveCamera, object: THREE.Object3D): void {
   camera.updateProjectionMatrix();
 }
 
-function startPreview(canvas: HTMLCanvasElement, state: ClientState): (() => void) | null {
-  const name = canvas.dataset.blueprintPreview;
-  if (!name) return null;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setSize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height, false);
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(35, (canvas.clientWidth || 160) / (canvas.clientHeight || 120), 0.05, 40);
-  scene.add(new THREE.AmbientLight("#fff8ee", 0.9));
-  const key = new THREE.DirectionalLight("#fff", 1.15);
-  key.position.set(3, 5, 2);
-  scene.add(key);
-  const groups: THREE.Group[] = [];
-  const beforeVersion = Number(canvas.dataset.before);
-  const afterVersion = Number(canvas.dataset.after);
-  if (canvas.dataset.compareCanvas != null && Number.isFinite(beforeVersion) && Number.isFinite(afterVersion)) {
-    const beforeSpec = specOf(state, name, beforeVersion);
-    const afterSpec = specOf(state, name, afterVersion);
-    if (beforeSpec) {
-      const before = makeBlueprintMesh(beforeSpec.spec, "", { cutaway: Boolean(beforeSpec.spec.building) });
-      scene.add(before);
-      groups.push(before);
-    }
-    if (afterSpec) {
-      const after = makeBlueprintMesh(afterSpec.spec, "", { cutaway: Boolean(afterSpec.spec.building) });
-      scene.add(after);
-      groups.push(after);
-    }
-  } else {
-    const version = Number(canvas.dataset.version);
-    const record = specOf(state, name, version);
-    if (!record) {
-      renderer.dispose();
-      return null;
-    }
-    const mesh = makeBlueprintMesh(record.spec, "", { cutaway: Boolean(record.spec.building) });
-    scene.add(mesh);
-    groups.push(mesh);
-  }
-  if (groups.length === 0) {
-    renderer.dispose();
-    return null;
-  }
-  frame(camera, groups[1] ?? groups[0]!);
-  let frameId = 0;
-  const draw = () => {
-    frameId = requestAnimationFrame(draw);
-    if (!reduced && groups.length === 1 && groups[0]) groups[0].rotation.y += 0.012;
-    renderer.render(scene, camera);
-  };
-  draw();
-  const setMix = (value: number) => {
-    const before = groups[0];
-    const after = groups[1];
-    if (!before || !after) return;
-    const shown = Math.min(1, Math.max(0, value));
-    setOpacity(before, 1 - shown);
-    setOpacity(after, shown);
-  };
-  if (groups.length > 1) setMix(1);
-  canvas.dataset.mixReady = "1";
-  (canvas as HTMLCanvasElement & { setMix?: (value: number) => void }).setMix = setMix;
-  return () => {
-    cancelAnimationFrame(frameId);
-    renderer.dispose();
-    for (const group of groups) {
-      group.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        mesh.geometry?.dispose();
-        const material = mesh.material;
-        if (Array.isArray(material)) material.forEach((item) => item.dispose());
-        else material?.dispose();
-      });
-    }
-  };
-}
-
 function setOpacity(group: THREE.Group, opacity: number): void {
   group.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -545,65 +465,180 @@ function setOpacity(group: THREE.Group, opacity: number): void {
   });
 }
 
-function mountGrid(canvases: HTMLCanvasElement[], state: ClientState): void {
-  const cards = canvases.filter((canvas) => canvas.dataset.compareCanvas == null);
-  if (cards.length === 0) return;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  renderer.setSize(160, 120, false);
+type PreviewItem = {
+  canvas: HTMLCanvasElement;
+  context: CanvasRenderingContext2D;
+  meshes: THREE.Group[];
+  visible: boolean;
+  mix: number;
+};
+
+function meshesFor(canvas: HTMLCanvasElement, state: ClientState): THREE.Group[] {
+  const name = canvas.dataset.blueprintPreview;
+  if (!name) return [];
+  const beforeVersion = Number(canvas.dataset.before);
+  const afterVersion = Number(canvas.dataset.after);
+  if (canvas.dataset.compareCanvas != null && Number.isFinite(beforeVersion) && Number.isFinite(afterVersion)) {
+    const groups: THREE.Group[] = [];
+    const before = specOf(state, name, beforeVersion);
+    const after = specOf(state, name, afterVersion);
+    if (before) groups.push(makeBlueprintMesh(before.spec, "", { cutaway: Boolean(before.spec.building) }));
+    if (after) groups.push(makeBlueprintMesh(after.spec, "", { cutaway: Boolean(after.spec.building) }));
+    return groups;
+  }
+  const record = specOf(state, name, Number(canvas.dataset.version));
+  if (!record) return [];
+  return [makeBlueprintMesh(record.spec, "", { cutaway: Boolean(record.spec.building) })];
+}
+
+function disposeObject(object: THREE.Object3D): void {
+  const materials = new Set<THREE.Material>();
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const material = mesh.material;
+    const list = Array.isArray(material) ? material : material ? [material] : [];
+    for (const item of list) materials.add(item);
+  });
+  for (const material of materials) material.dispose();
+}
+
+function seen(canvas: HTMLCanvasElement): boolean {
+  const rect = canvas.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+}
+
+function mountPreviews(canvases: HTMLCanvasElement[], state: ClientState): void {
+  stopPreviews?.();
+  stopPreviews = null;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const items: PreviewItem[] = [];
+  for (const canvas of canvases) {
+    const meshes = meshesFor(canvas, state);
+    const context = canvas.getContext("2d");
+    if (!context || meshes.length === 0) {
+      for (const mesh of meshes) disposeObject(mesh);
+      continue;
+    }
+    items.push({ canvas, context, meshes, visible: seen(canvas), mix: 1 });
+  }
+  if (items.length === 0) return;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.autoClear = true;
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight("#fff8ee", 0.9));
   const key = new THREE.DirectionalLight("#fff", 1.15);
   key.position.set(3, 5, 2);
   scene.add(key);
   const camera = new THREE.PerspectiveCamera(35, 160 / 120, 0.05, 40);
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const items = cards.flatMap((canvas) => {
-    const name = canvas.dataset.blueprintPreview;
-    const version = Number(canvas.dataset.version);
-    if (!name) return [];
-    const record = specOf(state, name, version);
-    if (!record) return [];
-    const context = canvas.getContext("2d");
-    if (!context) return [];
-    return [{ canvas, context, mesh: makeBlueprintMesh(record.spec, "", { cutaway: Boolean(record.spec.building) }) }];
-  });
+  let sized = "";
+
+  const paint = (item: PreviewItem, spin: boolean, dt: number) => {
+    const mesh = item.meshes[0];
+    if (spin && item.meshes.length === 1 && mesh) mesh.rotation.y += SPIN_RADIANS_PER_SECOND * dt;
+    for (const group of item.meshes) scene.add(group);
+    if (item.meshes.length > 1 && item.meshes[0] && item.meshes[1]) {
+      setOpacity(item.meshes[0], 1 - item.mix);
+      setOpacity(item.meshes[1], item.mix);
+    }
+    const width = item.canvas.width || 160;
+    const height = item.canvas.height || 120;
+    const nextSize = `${width}x${height}`;
+    if (nextSize !== sized) {
+      renderer.setSize(width, height, false);
+      sized = nextSize;
+    }
+    camera.aspect = width / height;
+    const target = item.meshes[1] ?? item.meshes[0];
+    if (target) frame(camera, target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    item.context.setTransform(1, 0, 0, 1, 0, 0);
+    item.context.clearRect(0, 0, width, height);
+    item.context.globalCompositeOperation = "copy";
+    item.context.drawImage(renderer.domElement, 0, 0, width, height);
+    item.context.globalCompositeOperation = "source-over";
+    for (const group of item.meshes) scene.remove(group);
+  };
+
+  for (const item of items) paint(item, false, 0);
+
   let frameId = 0;
-  const draw = () => {
-    frameId = requestAnimationFrame(draw);
+  let last = performance.now();
+  let stopped = false;
+  const liveItems = () => {
+    const chosen: PreviewItem[] = [];
+    if (reduced || document.hidden) return chosen;
     for (const item of items) {
-      if (!item.canvas.isConnected) continue;
-      if (!reduced) item.mesh.rotation.y += 0.012;
-      scene.add(item.mesh);
-      frame(camera, item.mesh);
-      renderer.render(scene, camera);
-      item.context.drawImage(renderer.domElement, 0, 0, item.canvas.width, item.canvas.height);
-      scene.remove(item.mesh);
+      if (!item.visible || !item.canvas.isConnected || item.meshes.length !== 1) continue;
+      if (chosen.length >= LIVE_PREVIEWS) break;
+      chosen.push(item);
+    }
+    return chosen;
+  };
+  const tick = (now: number) => {
+    if (stopped) return;
+    frameId = requestAnimationFrame(tick);
+    if (document.hidden) return;
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    for (const item of liveItems()) paint(item, true, dt);
+  };
+  const syncLoop = () => {
+    if (stopped) return;
+    const need = liveItems().length > 0;
+    if (need && frameId === 0) {
+      last = performance.now();
+      frameId = requestAnimationFrame(tick);
+    }
+    if (!need && frameId !== 0) {
+      cancelAnimationFrame(frameId);
+      frameId = 0;
     }
   };
-  draw();
-  stopGrid = () => {
-    cancelAnimationFrame(frameId);
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const item = items.find((candidate) => candidate.canvas === entry.target);
+      if (item) item.visible = entry.isIntersecting;
+    }
+    syncLoop();
+  });
+  for (const item of items) observer.observe(item.canvas);
+  const onVisibility = () => {
+    last = performance.now();
+    syncLoop();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  syncLoop();
+
+  const compare = items.find((item) => item.canvas.dataset.compareCanvas != null);
+  if (compare && compare.meshes.length > 1) {
+    compare.canvas.dataset.mixReady = "1";
+    (compare.canvas as HTMLCanvasElement & { setMix?: (value: number) => void }).setMix = (value: number) => {
+      compare.mix = Math.min(1, Math.max(0, value));
+      paint(compare, false, 0);
+    };
+  }
+
+  stopPreviews = () => {
+    if (stopped) return;
+    stopped = true;
+    if (frameId) cancelAnimationFrame(frameId);
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", onVisibility);
     renderer.dispose();
     for (const item of items) {
-      item.mesh.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        mesh.geometry?.dispose();
-        const material = mesh.material;
-        if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
-        else material?.dispose();
-      });
+      for (const mesh of item.meshes) disposeObject(mesh);
     }
   };
 }
 
 export function bindOverview(root: HTMLElement, state: ClientState): void {
   const canvases = [...root.querySelectorAll<HTMLCanvasElement>("canvas[data-blueprint-preview]")];
-  const detail = canvases.find((canvas) => canvas.dataset.compareCanvas != null);
-  mountGrid(canvases, state);
-  if (detail && running.size < PREVIEW_CAP) {
-    const stop = startPreview(detail, state);
-    if (stop) running.set(detail, stop);
-  }
+  mountPreviews(canvases, state);
   const slider = root.querySelector<HTMLInputElement>("[data-compare]");
   slider?.addEventListener("input", () => {
     const canvas = root.querySelector<HTMLCanvasElement>("[data-compare-canvas]");

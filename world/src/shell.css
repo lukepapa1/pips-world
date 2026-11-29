@@ -498,6 +498,13 @@ body:not([data-tab="world"]) #banner { display: none; }
 .creation-card img, .overview-card img, .thumb-fallback, .creation-hero, .bp-card canvas {
   border-radius: 8px;
 }
+.bp-card canvas,
+.overview-detail canvas,
+.blueprint-name canvas {
+  filter: none;
+  transition: none;
+  animation: none;
+}
 .creation-card small { display: block; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
 select, input[type="number"], input[type="password"] {
   min-height: 44px;

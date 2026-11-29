@@ -54,6 +54,9 @@ export function mountBuildingPreviews(root: ParentNode, state: ClientState): voi
   const canvases = [...root.querySelectorAll<HTMLCanvasElement>("canvas[data-building-preview]")];
   if (canvases.length === 0) return;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.autoClear = true;
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(160, 120, false);
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight("#fff8ee", 0.95));
@@ -73,10 +76,23 @@ export function mountBuildingPreviews(root: ParentNode, state: ClientState): voi
     const center = box.getCenter(new THREE.Vector3());
     camera.position.set(center.x + size.x, center.y + size.y * 0.8, center.z + size.z * 1.4);
     camera.lookAt(center);
+    renderer.clear();
     renderer.render(scene, camera);
     const context = canvas.getContext("2d");
-    if (context) context.drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+    if (context) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.globalCompositeOperation = "copy";
+      context.drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+      context.globalCompositeOperation = "source-over";
+    }
     scene.remove(mesh);
+    mesh.traverse((child) => {
+      const drawn = child as THREE.Mesh;
+      drawn.geometry?.dispose();
+      const material = drawn.material;
+      if (Array.isArray(material)) material.forEach((item) => item.dispose());
+      else material?.dispose();
+    });
   }
   renderer.dispose();
 }
