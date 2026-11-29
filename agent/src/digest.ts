@@ -240,7 +240,7 @@ function parseDigest(text: string, day: number): { headline: string; sections: D
 async function ask(day: number): Promise<{ headline: string; sections: DigestSections }> {
   const notes = sourceNotes(day);
   const spend = meter();
-  const first = await speak(DIGEST_PROMPT, [{ role: "user", content: notes }], spend, 900, reflectModel());
+  const first = await speak(DIGEST_PROMPT, [{ role: "user", content: notes }], spend, 900, reflectModel(), "summary");
   try {
     return parseDigest(first, day);
   } catch {
@@ -254,6 +254,7 @@ async function ask(day: number): Promise<{ headline: string; sections: DigestSec
       spend,
       900,
       reflectModel(),
+      "summary",
     );
     return parseDigest(second, day);
   }

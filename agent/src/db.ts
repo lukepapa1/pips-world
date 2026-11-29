@@ -295,6 +295,20 @@ function migrate(): void {
       error TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS usage_calls (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      day TEXT NOT NULL,
+      slot TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      latency_ms INTEGER NOT NULL,
+      status TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS displays (
       creation_id TEXT PRIMARY KEY,
       building TEXT NOT NULL,
@@ -1398,6 +1412,84 @@ export function recordToolCall(row: {
   console.log(
     `Tool ${row.tool} model=${row.model} raw=${redactSecrets(row.raw).slice(0, 500)} parsed=${parsedText.slice(0, 500)} ${detail}`,
   );
+}
+
+export type UsageCallRow = {
+  id: string;
+  createdAt: string;
+  day: string;
+  slot: string;
+  purpose: string;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  status: string;
+};
+
+export function recordUsageCall(row: {
+  day: string;
+  slot: string;
+  purpose: string;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  status: string;
+}): void {
+  db.prepare(
+    `INSERT INTO usage_calls (
+      id, created_at, day, slot, purpose, provider, model, input_tokens, output_tokens, latency_ms, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    new Date().toISOString(),
+    row.day.slice(0, 40),
+    row.slot.slice(0, 40),
+    row.purpose.slice(0, 40),
+    row.provider.slice(0, 40),
+    row.model.slice(0, 80),
+    Math.max(0, Math.round(row.inputTokens)),
+    Math.max(0, Math.round(row.outputTokens)),
+    Math.max(0, Math.round(row.latencyMs)),
+    row.status.slice(0, 20),
+  );
+}
+
+export function usageCallsForDay(day: string): UsageCallRow[] {
+  const rows = db
+    .prepare(
+      `SELECT id, created_at, day, slot, purpose, provider, model, input_tokens, output_tokens, latency_ms, status
+       FROM usage_calls WHERE day = ? ORDER BY created_at ASC`,
+    )
+    .all(day) as Array<{
+    id: string;
+    created_at: string;
+    day: string;
+    slot: string;
+    purpose: string;
+    provider: string;
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    latency_ms: number;
+    status: string;
+  }>;
+  return rows.map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    day: row.day,
+    slot: row.slot,
+    purpose: row.purpose,
+    provider: row.provider,
+    model: row.model,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    latencyMs: row.latency_ms,
+    status: row.status,
+  }));
 }
 
 export function toolFailureCount(): number {

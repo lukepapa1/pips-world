@@ -1,7 +1,6 @@
 import { currentWorldState } from "./season.js";
-import { callsToday, caps } from "./usage.js";
+import { callsToday, caps, tokensToday, usageSnapshot, usageToday } from "./usage.js";
 import {
-  getSetting,
   listBlueprintNotes,
   listEvents,
   listIdentityVersions,
@@ -28,17 +27,6 @@ export function publicOverviewEnabled(): boolean {
 function spendPerMillion(): number {
   const raw = Number(process.env.USD_PER_MILLION_TOKENS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 0.1;
-}
-
-function tokensToday(): number {
-  const raw = getSetting("usage");
-  if (!raw) return 0;
-  try {
-    const parsed = JSON.parse(raw) as { tokens?: unknown };
-    return typeof parsed.tokens === "number" && parsed.tokens > 0 ? Math.floor(parsed.tokens) : 0;
-  } catch {
-    return 0;
-  }
 }
 
 function hostOf(url: string): string {
@@ -95,6 +83,10 @@ export function overviewPayload(revealPrivate: boolean) {
   const facts = overviewFacts();
   const limits = revealPrivate ? caps() : null;
   const tokens = revealPrivate ? tokensToday() : 0;
+  const rows = revealPrivate ? usageToday() : [];
+  const purposes = new Map<string, number>();
+  for (const row of rows) purposes.set(row.purpose, (purposes.get(row.purpose) ?? 0) + 1);
+  const ticks = Math.max(1, usageSnapshot().ticks);
   const interestFile = readMemory("interests.md");
   const identityBody = readMemory("identity.md");
   const versions = listIdentityVersions()
@@ -152,6 +144,9 @@ export function overviewPayload(revealPrivate: boolean) {
             calls: callsToday(),
             callCap: limits?.calls ?? 0,
             tokensToday: tokens,
+            tokenBudget: limits?.tokens ?? 0,
+            perTick: rows.length === 0 ? "0" : (rows.length / ticks).toFixed(1),
+            purposes: [...purposes.entries()].map(([name, count]) => `${name}: ${count}`).join(", "),
             spendUsd: Math.round((tokens / 1_000_000) * spendPerMillion() * 10_000) / 10_000,
           }
         : null,

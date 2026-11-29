@@ -42,17 +42,28 @@ export function runScheduledTick(): void {
   const decision = currentDecision();
   const limits = caps();
   console.log(describeDecision(decision, callsToday(), limits.calls));
-  if (decision.action !== "run") {
+  if (decision.action === "sleep") {
     noteGrowthDay(decision.action);
-    skipSlot(slot, decision.action === "sleep" ? "Pip is asleep." : "The call share for this slot is used up.");
+    skipSlot(slot, "Pip is asleep.");
     return;
+  }
+  if (decision.reduced) {
+    console.log(
+      `Tick running reduced: ${decision.rounds} rounds, context ${decision.contextTokens} tokens, share ${decision.callShare}.`,
+    );
   }
   const claimed = claimSlot(slot);
   if (claimed !== "claimed") {
     console.log(`Skipping slot ${slot}. It already started (${claimed}). Not queued.`);
     return;
   }
-  runAgentTick({ morning: decision.morning, callShare: decision.callShare })
+  runAgentTick({
+    morning: decision.morning,
+    callShare: decision.callShare,
+    rounds: decision.rounds,
+    contextTokens: decision.contextTokens,
+    reduced: decision.reduced,
+  })
     .then((result) => {
       noteGrowthDay("run");
       finishSlot(slot, "done");

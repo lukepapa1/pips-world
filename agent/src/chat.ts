@@ -144,7 +144,7 @@ export async function replyToChat(rawSession: unknown, text: string): Promise<Ch
 
   let answer = "";
   try {
-    answer = await speak(`${CHAT_PROMPT}\n\nRecords:\n${records()}`, history, meter(), 400);
+    answer = await speak(`${CHAT_PROMPT}\n\nRecords:\n${records()}`, history, meter(), 400, undefined, "chat");
   } catch (error) {
     const message =
       error instanceof RateLimitError
@@ -192,7 +192,7 @@ async function summariseIdle(now = Date.now()): Promise<void> {
       .map((message) => `${message.role === "owner" ? "Friend" : "Pip"}: ${message.text}`)
       .join("\n");
     try {
-      const summary = await speak(SUMMARY_PROMPT, [{ role: "user", content: lines }], meter(), 200);
+      const summary = await speak(SUMMARY_PROMPT, [{ role: "user", content: lines }], meter(), 200, undefined, "summary");
       if (!summary) continue;
       insertChatSummary(sessionId, summary);
       console.log(`Chat summary stored for ${sessionId.slice(0, 8)}.`);

@@ -70,7 +70,7 @@ export async function runMiniReflection(): Promise<void> {
       reflectModel(),
     );
     const flags: ToolFlags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
-    const turn = await chat.turn(tools, spend(), undefined, 500);
+    const turn = await chat.turn(tools, spend(), undefined, 500, "reflection");
     const tick = Math.max(maxTick(), 1);
     for (const call of turn.calls) await executeTool(call.name, call.args, tick, flags);
     console.log(`Evening reflection ${today}. Model ${reflectModel()}.`);
@@ -116,7 +116,7 @@ export async function runWeeklyReflection(): Promise<void> {
       reflectModel(),
     );
     const flags: ToolFlags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
-    const turn = await chat.turn(tools, spend(), undefined, 800);
+    const turn = await chat.turn(tools, spend(), undefined, 800, "reflection");
     const tick = Math.max(maxTick(), 1);
     for (const call of turn.calls) await executeTool(call.name, call.args, tick, flags);
     console.log(`Weekly reflection ${at}. Model ${reflectModel()}.`);

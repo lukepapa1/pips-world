@@ -31,15 +31,22 @@ import { callsToday, caps, readCap, searchCap } from "./usage.js";
 import type { ToolOutcome } from "./tools.js";
 
 export type TickDecision = {
-  action: "sleep" | "skip" | "run";
+  action: "sleep" | "run";
   morning: boolean;
   callShare: number;
+  rounds: number;
+  contextTokens: number;
+  reduced: boolean;
   slotsLeft: number;
   slotsToday: number;
   interval: number;
   awakeStart: number;
   awakeEnd: number;
 };
+
+function reserveCalls(budget: number): number {
+  return Math.max(8, Math.floor(budget * 0.08)) + 4;
+}
 
 const DAY_KEY = "growth_days";
 
@@ -73,6 +80,7 @@ export function decideTick(
   const slotsToday = slotsInDay(start, end, interval);
   const asleep = hour < start || hour >= end;
   const morning = hour === start && minute < interval;
+  const config = runtimeConfig();
   const base = {
     morning,
     interval,
@@ -80,16 +88,24 @@ export function decideTick(
     awakeEnd: end,
     slotsToday,
     callShare: 0,
+    rounds: 0,
+    contextTokens: config.contextTokenBudget,
+    reduced: false,
     slotsLeft: 0,
   };
   if (asleep) return { ...base, action: "sleep" };
   const elapsed = (hour - start) * 60 + minute;
   const windowMinutes = (end - start) * 60;
   const slotsLeft = Math.max(1, Math.ceil((windowMinutes - elapsed) / interval));
-  let callShare = Math.floor(Math.max(0, callCap - callsUsed) / slotsLeft);
-  if (morning && callShare < 1 && callsUsed < callCap) callShare = 1;
-  if (callShare < 1) return { ...base, action: "skip", slotsLeft, callShare: 0 };
-  return { ...base, action: "run", slotsLeft, callShare };
+  const remaining = Math.max(0, callCap - callsUsed);
+  const held = Math.min(reserveCalls(callCap), remaining);
+  const available = remaining - held;
+  const share = Math.floor(available / slotsLeft);
+  const rounds = share >= 1 ? Math.min(config.tickMaxRounds, share) : 0;
+  const reduced = rounds < config.tickMaxRounds;
+  const contextTokens = reduced ? Math.max(600, Math.floor(config.contextTokenBudget / 2)) : config.contextTokenBudget;
+  const callShare = rounds === 0 ? 0 : rounds + 1;
+  return { ...base, action: "run", slotsLeft, callShare, rounds, contextTokens, reduced };
 }
 
 export function daySlots(start: number, end: number, interval = tickInterval()): GrowthSlot[] {
@@ -113,10 +129,8 @@ export function describeDecision(decision: TickDecision, callsUsed: number, call
   const window = `${pad(decision.awakeStart)}:00–${decision.awakeEnd === 24 ? "24:00" : `${pad(decision.awakeEnd)}:00`}`;
   const pace = `every ${decision.interval} min, awake ${window}`;
   if (decision.action === "sleep") return `Schedule ${pace}. Pip is asleep. Calls ${callsUsed}/${callCap}.`;
-  if (decision.action === "skip") {
-    return `Schedule ${pace}. Skipping this tick so the day stays within ${callCap} model calls. Calls ${callsUsed}/${callCap}.`;
-  }
-  return `Schedule ${pace}. Calls ${callsUsed}/${callCap}. This tick may use ${decision.callShare}. Slots left ${decision.slotsLeft} of ${decision.slotsToday}.`;
+  const mode = decision.reduced ? ` Reduced to ${decision.rounds} rounds and ${decision.contextTokens} context tokens.` : "";
+  return `Schedule ${pace}. Calls ${callsUsed}/${callCap}. This tick may use ${decision.callShare}.${mode} Slots left ${decision.slotsLeft} of ${decision.slotsToday}.`;
 }
 
 function pad(hour: number): string {
@@ -178,7 +192,6 @@ export function noteGrowthDay(action: TickDecision["action"], instant = new Date
   current.calls = callsToday();
   current.cap = limits.calls;
   if (action === "run") current.ticks += 1;
-  if (action === "skip") current.skipped += 1;
   const next = [current, ...logs.filter((row) => row.date !== date)].slice(0, 14);
   setSetting(DAY_KEY, JSON.stringify(next));
 }
@@ -340,9 +353,7 @@ export function growthContext(morning: boolean): string {
   const studies = listStudies().filter((study) => study.status === "active");
   const lines: string[] = [];
   const decision = currentDecision();
-  lines.push(
-    `Model calls used today: ${callsToday()} of ${caps().calls}. A tick that would pass the day's cap is skipped.`,
-  );
+  lines.push(`Model calls used today: ${callsToday()} of ${caps().calls}.`);
   lines.push(`A study tick is about ${tickInterval()} minutes.`);
   const waiting = waitingLines();
   if (waiting.length > 0) {
@@ -359,7 +370,7 @@ export function growthContext(morning: boolean): string {
         `- ${study.id}: ${study.topic}. Why: ${study.why}. Learned so far: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}.`,
       );
     }
-    const related = notesMatchingTopics(studies.map((study) => study.topic));
+    const related = notesMatchingTopics(studies.map((study) => study.topic)).slice(0, 3);
     if (related.length > 0) {
       lines.push("Notes related to those studies:");
       for (const note of related) lines.push(noteLine(note));

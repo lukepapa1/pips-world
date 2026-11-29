@@ -6,6 +6,7 @@ import test from "node:test";
 import { DateTime } from "luxon";
 import { validate } from "node-cron";
 import { clockSlot, currentSlotId, daySlots, decideTick, paceCron, slotsInDay, tickInterval } from "./growth.js";
+import { clipDiary, joinSections } from "./tickContext.js";
 import { loadRuntimeConfig, tickCron } from "./runtimeConfig.js";
 
 const ZONE = "Australia/Melbourne";
@@ -45,7 +46,9 @@ test("27 November 2026 in Melbourne sleeps outside 07:00–23:00", () => {
   assert.equal(wake.action, "run");
   assert.equal(wake.morning, true);
   assert.equal(wake.slotsToday, 32);
-  assert.equal(wake.callShare, 15);
+  assert.equal(wake.callShare, 4);
+  assert.equal(wake.rounds, 3);
+  assert.equal(wake.reduced, false);
   assert.equal(decideTick(evening.hour, evening.minute, 30, 7, 23, 0, 500).action, "run");
   assert.equal(decideTick(half.hour, half.minute, 30, 7, 23, 0, 500).action, "run");
   assert.equal(decideTick(asleep.hour, asleep.minute, 30, 7, 23, 0, 500).action, "sleep");
@@ -54,15 +57,36 @@ test("27 November 2026 in Melbourne sleeps outside 07:00–23:00", () => {
   assert.match(currentSlotId(new Date("2026-11-27T11:14:00.000Z")), /22:00$/);
 });
 
-test("a tick is skipped when its share of the daily call cap is zero", () => {
+test("a tight budget shrinks the tick instead of skipping the diary", () => {
   const blocked = decideTick(8, 0, 30, 7, 23, 500, 500);
-  assert.equal(blocked.action, "skip");
+  assert.equal(blocked.action, "run");
+  assert.equal(blocked.rounds, 0);
+  assert.equal(blocked.callShare, 0);
+  assert.equal(blocked.reduced, true);
   const tightMorning = decideTick(7, 0, 30, 7, 23, 499, 500);
   assert.equal(tightMorning.action, "run");
-  assert.equal(tightMorning.callShare, 1);
-  const later = decideTick(12, 0, 30, 7, 23, 499, 500);
-  assert.equal(later.action, "skip");
-  assert.equal(decideTick(7, 0, 30, 7, 23, 0, 500).callShare, 15);
+  assert.equal(tightMorning.rounds, 0);
+  const later = decideTick(12, 0, 30, 7, 23, 412, 500);
+  assert.equal(later.action, "run");
+  assert.equal(later.rounds, 2);
+  assert.equal(later.reduced, true);
+  assert.equal(later.callShare, 3);
+  assert.equal(decideTick(7, 0, 30, 7, 23, 0, 500).callShare, 4);
+});
+
+test("tick context keeps the latest diary and drops empty sections", () => {
+  const text = joinSections(
+    [
+      { title: "Identity file:", body: "(empty)" },
+      { title: "Today so far:", body: "Tick 1: diary" },
+      { title: "Last diary entries:", body: clipDiary(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], 8) },
+    ],
+    2500,
+  );
+  assert.equal(text.includes("Identity"), false);
+  assert.match(text, /Tick 1: diary/);
+  assert.equal(text.includes("one"), false);
+  assert.match(text, /nine/);
 });
 
 test("studies, notes, and the page-read cap", async () => {

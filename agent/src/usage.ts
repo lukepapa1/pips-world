@@ -1,6 +1,8 @@
 import { ownerDate } from "./clock.js";
-import { getSetting, setSetting } from "./db.js";
+import { getSetting, recordUsageCall, setSetting, usageCallsForDay, type UsageCallRow } from "./db.js";
 import { runtimeConfig } from "./runtimeConfig.js";
+
+export type CallPurpose = "tick" | "diary_followup" | "chat" | "reflection" | "summary" | "retry" | "preview" | "other";
 
 type Usage = {
   date: string;
@@ -14,7 +16,6 @@ type Usage = {
 };
 
 export type Caps = {
-  ticks: number;
   calls: number;
   tokens: number;
 };
@@ -27,7 +28,7 @@ function localDate(): string {
 
 export function caps(): Caps {
   const config = runtimeConfig();
-  return { ticks: config.dailyTickCap, calls: config.dailyCallCap, tokens: config.dailyTokenCap };
+  return { calls: config.dailyCallBudget, tokens: config.dailyTokenBudget };
 }
 
 export function usageSnapshot(): { calls: number; reads: number; searches: number; builds: number; ticks: number } {
@@ -79,10 +80,6 @@ function numberOrZero(value: unknown): number {
 
 function saveUsage(usage: Usage): void {
   setSetting(USAGE_KEY, JSON.stringify(usage));
-}
-
-export function ticksLeft(): boolean {
-  return loadUsage().ticks < caps().ticks;
 }
 
 export function callsLeft(): boolean {
@@ -174,4 +171,52 @@ export function noteTokens(count: number): void {
   const usage = loadUsage();
   usage.tokens += Math.ceil(count);
   saveUsage(usage);
+}
+
+export function tokensToday(): number {
+  return loadUsage().tokens;
+}
+
+export function recordModelCall(row: {
+  purpose: CallPurpose;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  status: "ok" | "429" | "error";
+  slot: string;
+}): void {
+  recordUsageCall({
+    day: localDate(),
+    slot: row.slot,
+    purpose: row.purpose,
+    provider: row.provider,
+    model: row.model,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    latencyMs: row.latencyMs,
+    status: row.status,
+  });
+}
+
+export function usageToday(): UsageCallRow[] {
+  return usageCallsForDay(localDate());
+}
+
+export function usageSummaryLine(): string {
+  const rows = usageToday();
+  const byPurpose = new Map<string, number>();
+  const byProvider = new Map<string, number>();
+  let tokens = 0;
+  for (const row of rows) {
+    byPurpose.set(row.purpose, (byPurpose.get(row.purpose) ?? 0) + 1);
+    byProvider.set(row.provider, (byProvider.get(row.provider) ?? 0) + 1);
+    tokens += row.inputTokens + row.outputTokens;
+  }
+  const ticks = Math.max(1, loadUsage().ticks);
+  const perTick = rows.length === 0 ? "0" : (rows.length / ticks).toFixed(1);
+  const purposes = [...byPurpose.entries()].map(([name, count]) => `${name}: ${count}`).join(", ");
+  const providers = [...byProvider.entries()].map(([name, count]) => `${name} ${count}`).join(", ");
+  return `Usage today: ${rows.length} calls, ${tokens} tokens (${purposes || "none"}). ${perTick} calls per tick. Providers: ${providers || "none"}.`;
 }

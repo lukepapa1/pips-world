@@ -40,7 +40,15 @@ export type OverviewData = {
     activity: { day: number; count: number }[];
     toolErrors: number;
     toolFailures: { tool: string; error: string }[];
-    private: { calls: number; callCap: number; tokensToday: number; spendUsd: number } | null;
+    private: {
+      calls: number;
+      callCap: number;
+      tokensToday: number;
+      tokenBudget: number;
+      perTick: string;
+      purposes: string;
+      spendUsd: number;
+    } | null;
   };
 };
 
@@ -343,6 +351,9 @@ function statsTab(data: OverviewData | null, error: string): string {
   ];
   if (stats.private) {
     cells.push(["Model calls today", `${stats.private.calls} / ${stats.private.callCap}`]);
+    cells.push(["Calls per tick", stats.private.perTick]);
+    cells.push(["Tokens today", `${stats.private.tokensToday.toLocaleString("en-AU")} / ${stats.private.tokenBudget.toLocaleString("en-AU")}`]);
+    cells.push(["Calls by purpose", stats.private.purposes || "none"]);
     cells.push(["Estimated spend today", `$${stats.private.spendUsd.toFixed(4)}`]);
   }
   const max = Math.max(1, ...stats.activity.map((day) => day.count));

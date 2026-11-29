@@ -861,3 +861,7 @@ body.is-paused #scene { filter: saturate(0.72); }
 .slot-list { font-size: 0.88rem; line-height: 1.45; }
 #growth form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
 #growth input[type="number"] { width: 4.5rem; }
+.budget { margin: 0 0 12px; }
+.budget p { margin: 8px 0 4px; }
+.budget-gauge { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.budget-gauge > span { display: block; height: 100%; background: var(--moss); }

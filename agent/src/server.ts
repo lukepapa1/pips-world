@@ -41,7 +41,7 @@ import { chatEnabled, chatHistory, replyToChat } from "./chat.js";
 import { demoMode } from "./env.js";
 import { addSocket, broadcast, removeSocket } from "./hub.js";
 import { generateDailyDigest, resolveDigestDay } from "./digest.js";
-import { statusLines } from "./status.js";
+import { statusReport } from "./status.js";
 import { handlePush } from "./push.js";
 import { tickInProgress, runAgentTick } from "./loop.js";
 import { currentWorldState, setSeasonPreview } from "./season.js";
@@ -440,7 +440,7 @@ export function startServer(): http.Server {
       return;
     }
     if (req.method === "GET" && pathname === "/api/status") {
-      sendJson(res, 200, { lines: statusLines() });
+      sendJson(res, 200, statusReport());
       return;
     }
     if (req.method === "GET" && pathname === "/api/health") {

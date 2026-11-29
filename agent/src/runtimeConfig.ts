@@ -14,9 +14,10 @@ export type RuntimeConfig = {
   storageBudgetBytes: number;
   creationMaxBytes: number;
   alerts: AlertFlags;
-  dailyTickCap: number;
-  dailyCallCap: number;
-  dailyTokenCap: number;
+  dailyCallBudget: number;
+  dailyTokenBudget: number;
+  tickMaxRounds: number;
+  contextTokenBudget: number;
   dailySearchCap: number;
   dailyReadCap: number;
   dailyBuildCap: number;
@@ -89,9 +90,10 @@ export function loadRuntimeConfig(): RuntimeConfig {
       project: flag("ALERT_PROJECT", true),
       quiet: flag("ALERT_QUIET", true),
     },
-    dailyTickCap: intEnv("DAILY_TICK_CAP", 48, 0, 100_000),
-    dailyCallCap: intEnv("DAILY_CALL_CAP", 500, 0, 1_000_000),
-    dailyTokenCap: intEnv("DAILY_TOKEN_CAP", 500_000, 0, 100_000_000),
+    dailyCallBudget: intEnv("DAILY_CALL_BUDGET", 180, 0, 1_000_000),
+    dailyTokenBudget: intEnv("DAILY_TOKEN_BUDGET", 1_200_000, 0, 100_000_000),
+    tickMaxRounds: intEnv("TICK_MAX_ROUNDS", 3, 1, 8),
+    contextTokenBudget: intEnv("CONTEXT_TOKEN_BUDGET", 2500, 400, 100_000),
     dailySearchCap: intEnv("DAILY_SEARCH_CAP", 30, 0, 100_000),
     dailyReadCap: intEnv("DAILY_READ_CAP", 200, 0, 100_000),
     dailyBuildCap: intEnv("DAILY_BUILD_CAP", 3, 0, 100_000),

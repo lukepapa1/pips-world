@@ -454,9 +454,24 @@ export function createUI(
           return;
         }
         if (!response.ok) throw new Error("status");
-        const body = (await response.json()) as { lines?: unknown };
+        const body = (await response.json()) as {
+          lines?: unknown;
+          budget?: { calls?: number; callBudget?: number; tokens?: number; tokenBudget?: number; perTick?: string };
+        };
         const lines = Array.isArray(body.lines) ? body.lines.filter((line): line is string => typeof line === "string") : [];
-        statusBody.innerHTML = lines.map((line) => `<p>${esc(line)}</p>`).join("") || `<p>Status is empty.</p>`;
+        const calls = body.budget?.calls ?? 0;
+        const callBudget = body.budget?.callBudget ?? 0;
+        const tokens = body.budget?.tokens ?? 0;
+        const tokenBudget = body.budget?.tokenBudget ?? 0;
+        const callPct = callBudget > 0 ? Math.min(100, Math.round((calls / callBudget) * 100)) : 0;
+        const tokenPct = tokenBudget > 0 ? Math.min(100, Math.round((tokens / tokenBudget) * 100)) : 0;
+        const gauge = `<div class="budget">
+          <p>Calls ${calls} of ${callBudget}. ${esc(body.budget?.perTick ?? "0")} per tick.</p>
+          <div class="budget-gauge" role="meter" aria-label="Calls used today" aria-valuemin="0" aria-valuemax="${callBudget}" aria-valuenow="${calls}"><span style="width:${callPct}%"></span></div>
+          <p>Tokens ${tokens.toLocaleString("en-AU")} of ${tokenBudget.toLocaleString("en-AU")}.</p>
+          <div class="budget-gauge" role="meter" aria-label="Tokens used today" aria-valuemin="0" aria-valuemax="${tokenBudget}" aria-valuenow="${tokens}"><span style="width:${tokenPct}%"></span></div>
+        </div>`;
+        statusBody.innerHTML = gauge + (lines.map((line) => `<p>${esc(line)}</p>`).join("") || `<p>Status is empty.</p>`);
       })
       .catch(() => {
         statusBody.innerHTML = `<p>Status could not be loaded.</p>`;

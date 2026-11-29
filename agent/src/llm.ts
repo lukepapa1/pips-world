@@ -5,8 +5,13 @@ import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
+import { DateTime } from "luxon";
 import { webContent } from "./web.js";
 import { acceptToolCall } from "./toolArgs.js";
+import { currentSlotId } from "./growth.js";
+import { type CallPurpose, recordModelCall } from "./usage.js";
+
+export type { CallPurpose };
 
 export class RateLimitError extends Error {
   constructor(message = "Rate limit persisted.") {
@@ -78,7 +83,18 @@ export type Turn = {
   rejected: RejectedCall[];
 };
 
-let client: OpenAI | null = null;
+type ProviderName = "main" | "backup";
+
+type Provider = {
+  name: ProviderName;
+  baseURL: string;
+  apiKey: string;
+  model: string;
+};
+
+const clients = new Map<string, OpenAI>();
+const exhaustedUntil: Record<ProviderName, number> = { main: 0, backup: 0 };
+let activeModelName = "";
 
 export function tickModel(): string {
   const model = process.env.LLM_MODEL;
@@ -86,19 +102,75 @@ export function tickModel(): string {
   return model;
 }
 
+export function currentModel(): string {
+  return activeModelName || tickModel();
+}
+
 export function reflectModel(): string {
   const named = process.env.LLM_MODEL_REFLECT?.trim();
   return named || tickModel();
 }
 
-function openai(): OpenAI {
-  const baseURL = process.env.LLM_BASE_URL;
-  const apiKey = process.env.LLM_API_KEY;
-  if (!baseURL || !apiKey || !process.env.LLM_MODEL) {
-    throw new LlmError("LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are required.");
+function providerOf(name: ProviderName, modelOverride?: string): Provider | null {
+  if (name === "backup") {
+    const baseURL = process.env.LLM_BACKUP_BASE_URL?.trim();
+    const apiKey = process.env.LLM_BACKUP_API_KEY?.trim();
+    const model = process.env.LLM_BACKUP_MODEL?.trim();
+    if (!baseURL || !apiKey || !model) return null;
+    return { name, baseURL, apiKey, model };
   }
-  if (!client) client = new OpenAI({ baseURL, apiKey, timeout: 240_000 });
+  const baseURL = process.env.LLM_BASE_URL?.trim();
+  const apiKey = process.env.LLM_API_KEY?.trim();
+  const model = modelOverride?.trim() || process.env.LLM_MODEL?.trim();
+  if (!baseURL || !apiKey || !model) return null;
+  return { name, baseURL, apiKey, model };
+}
+
+function clientFor(provider: Provider): OpenAI {
+  const cached = clients.get(provider.name);
+  if (cached) return cached;
+  const client = new OpenAI({ baseURL: provider.baseURL, apiKey: provider.apiKey, timeout: 240_000 });
+  clients.set(provider.name, client);
   return client;
+}
+
+function pacificMidnight(): number {
+  const next = DateTime.now().setZone("America/Los_Angeles").startOf("day").plus({ days: 1 });
+  return next.toMillis();
+}
+
+function errorText(error: APIError): string {
+  const extra = error.error === undefined ? "" : JSON.stringify(error.error);
+  return redact(`${error.message} ${extra}`);
+}
+
+function exhaustionMs(error: APIError): number {
+  const hinted = retryAfterMs(error);
+  const text = errorText(error);
+  if (/per day|daily|requests per day|RPD/i.test(text)) {
+    return Math.max(hinted ?? 0, pacificMidnight() - Date.now());
+  }
+  if (hinted !== null) return hinted;
+  return 60_000;
+}
+
+function providerReady(name: ProviderName, modelOverride?: string): Provider | null {
+  const provider = providerOf(name, modelOverride);
+  if (!provider) return null;
+  if (Date.now() < exhaustedUntil[name]) return null;
+  return provider;
+}
+
+function chooseProvider(purpose: CallPurpose, model: string): Provider {
+  const main = providerReady("main", purpose === "reflection" || purpose === "summary" ? model : undefined);
+  const backup = providerReady("backup");
+  const keepMain = purpose === "reflection" || purpose === "summary";
+  if (keepMain && main) return main;
+  if (main) return main;
+  if (backup) return backup;
+  const configured = providerOf("main", model);
+  if (!configured) throw new LlmError("LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are required.");
+  return configured;
 }
 
 function redact(text: string): string {
@@ -178,50 +250,92 @@ function parseTurn(message: ChatCompletionMessage | undefined, specs: ToolSpec[]
   return { text: message?.content ?? null, calls, rejected };
 }
 
+function noteCallResult(
+  purpose: CallPurpose,
+  provider: Provider,
+  inputTokens: number,
+  outputTokens: number,
+  started: number,
+  status: "ok" | "429" | "error",
+): void {
+  activeModelName = provider.model;
+  try {
+    recordModelCall({
+      purpose,
+      provider: provider.name,
+      model: provider.model,
+      inputTokens,
+      outputTokens,
+      latencyMs: Date.now() - started,
+      status,
+      slot: currentSlotId(),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Usage was not recorded.";
+    console.error(redact(message));
+  }
+}
+
 async function request(
   messages: ChatCompletionMessageParam[],
   specs: ToolSpec[],
   meter: Meter,
   model: string,
+  purpose: CallPurpose,
   force?: string,
   maxTokens = 1200,
 ): Promise<{ turn: Turn; message: ChatCompletionMessage | undefined }> {
-  const openaiClient = openai();
-  const maxAttempts = 4;
+  let provider = chooseProvider(purpose, model);
   let lastStatus = 429;
 
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const attemptPurpose: CallPurpose = attempt === 0 ? purpose : "retry";
     meter.chargeCall();
+    const started = Date.now();
     try {
-      const response = await openaiClient.chat.completions.create({
-        model,
+      const response = await clientFor(provider).chat.completions.create({
+        model: provider.model,
         messages,
         ...(specs.length > 0
           ? {
               tools: apiTools(specs),
               tool_choice: force ? { type: "function" as const, function: { name: force } } : ("auto" as const),
+              ...(provider.baseURL.includes("googleapis.com") ? {} : { parallel_tool_calls: true }),
             }
           : {}),
         max_tokens: maxTokens,
       });
       const usage = response.usage;
-      let tokens = (usage?.prompt_tokens ?? 0) + (usage?.completion_tokens ?? 0);
-      if (tokens <= 0) {
-        tokens = Math.ceil(JSON.stringify(messages).length / 4) + 32;
-      }
+      const input = usage?.prompt_tokens ?? 0;
+      const output = usage?.completion_tokens ?? 0;
+      let tokens = input + output;
+      if (tokens <= 0) tokens = Math.ceil(JSON.stringify(messages).length / 4) + 32;
       meter.addTokens(tokens);
+      noteCallResult(attemptPurpose, provider, input || tokens, output, started, "ok");
       const message = response.choices[0]?.message;
       return { turn: parseTurn(message, specs), message };
     } catch (error) {
       if (error instanceof CapError) throw error;
       if (!isRetryable(error)) {
+        noteCallResult(attemptPurpose, provider, 0, 0, started, "error");
         const message = error instanceof Error ? error.message : "LLM request failed.";
         throw new LlmError(redact(message));
       }
       lastStatus = error.status ?? 503;
-      if (attempt === maxAttempts - 1) break;
+      noteCallResult(attemptPurpose, provider, 0, 0, started, lastStatus === 429 ? "429" : "error");
       const wait = backoffMs(attempt, error);
-      console.warn(`LLM unavailable (${lastStatus}), retrying in ${wait}ms.`);
+      if (lastStatus === 429) {
+        exhaustedUntil[provider.name] = Math.max(exhaustedUntil[provider.name], Date.now() + exhaustionMs(error));
+        console.warn(`LLM ${provider.name} rate limited, paused until ${new Date(exhaustedUntil[provider.name]).toISOString()}.`);
+      } else {
+        console.warn(`LLM ${provider.name} unavailable (${lastStatus}).`);
+      }
+      if (attempt === 1) break;
+      const backup = provider.name === "main" ? providerReady("backup") : null;
+      const daily = Date.now() + wait < exhaustedUntil[provider.name] && exhaustedUntil[provider.name] - Date.now() > 60_000;
+      if (backup) provider = backup;
+      else if (daily) break;
+      console.warn(`Retrying in ${wait}ms on ${provider.name}.`);
       await sleep(wait);
     }
   }
@@ -236,38 +350,51 @@ export async function speak(
   meter: Meter,
   maxTokens: number,
   model = tickModel(),
+  purpose: CallPurpose = "other",
 ): Promise<string> {
-  const openaiClient = openai();
-  const maxAttempts = 4;
+  let provider = chooseProvider(purpose, model);
   let lastStatus = 429;
   const body: ChatCompletionMessageParam[] = [
     { role: "system", content: system },
     ...messages,
   ];
 
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const attemptPurpose: CallPurpose = attempt === 0 ? purpose : "retry";
     meter.chargeCall();
+    const started = Date.now();
     try {
-      const response = await openaiClient.chat.completions.create({
-        model,
+      const response = await clientFor(provider).chat.completions.create({
+        model: provider.model,
         messages: body,
         max_tokens: maxTokens,
       });
       const usage = response.usage;
-      let tokens = (usage?.prompt_tokens ?? 0) + (usage?.completion_tokens ?? 0);
+      const input = usage?.prompt_tokens ?? 0;
+      const output = usage?.completion_tokens ?? 0;
+      let tokens = input + output;
       if (tokens <= 0) tokens = Math.ceil(JSON.stringify(body).length / 4) + 32;
       meter.addTokens(tokens);
+      noteCallResult(attemptPurpose, provider, input || tokens, output, started, "ok");
       return response.choices[0]?.message?.content?.trim() ?? "";
     } catch (error) {
       if (error instanceof CapError) throw error;
       if (!isRetryable(error)) {
+        noteCallResult(attemptPurpose, provider, 0, 0, started, "error");
         const message = error instanceof Error ? error.message : "LLM request failed.";
         throw new LlmError(redact(message));
       }
       lastStatus = error.status ?? 503;
-      if (attempt === maxAttempts - 1) break;
+      noteCallResult(attemptPurpose, provider, 0, 0, started, lastStatus === 429 ? "429" : "error");
       const wait = backoffMs(attempt, error);
-      console.warn(`LLM unavailable (${lastStatus}), retrying in ${wait}ms.`);
+      if (lastStatus === 429) {
+        exhaustedUntil[provider.name] = Math.max(exhaustedUntil[provider.name], Date.now() + exhaustionMs(error));
+      }
+      if (attempt === 1) break;
+      const backup = provider.name === "main" ? providerReady("backup") : null;
+      const daily = exhaustedUntil[provider.name] - Date.now() > 60_000;
+      if (backup) provider = backup;
+      else if (daily) break;
       await sleep(wait);
     }
   }
@@ -324,8 +451,8 @@ export class Chat {
     this.messages.push({ role: "user", content });
   }
 
-  async turn(specs: ToolSpec[], meter: Meter, force?: string, maxTokens = 1200): Promise<Turn> {
-    const first = await request(this.messages, specs, meter, this.model, force, maxTokens);
+  async turn(specs: ToolSpec[], meter: Meter, force?: string, maxTokens = 1200, purpose: CallPurpose = "tick"): Promise<Turn> {
+    const first = await request(this.messages, specs, meter, this.model, purpose, force, maxTokens);
     this.pushAssistant(first.message);
     return first.turn;
   }
@@ -352,9 +479,10 @@ export async function captureRawToolCalls(
   specs: ToolSpec[],
   force?: string,
 ): Promise<{ model: string; content: string | null; calls: RawCapturedCall[] }> {
-  const openaiClient = openai();
-  const model = tickModel();
-  const response = await openaiClient.chat.completions.create({
+  const provider = providerOf("main");
+  if (!provider) throw new LlmError("LLM_BASE_URL, LLM_API_KEY and LLM_MODEL are required.");
+  const model = provider.model;
+  const response = await clientFor(provider).chat.completions.create({
     model,
     messages: [{ role: "user", content: user }],
     tools: apiTools(specs),
