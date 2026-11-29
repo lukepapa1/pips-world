@@ -15,6 +15,7 @@ import {
   type GrowthView,
   type PathRecord,
   type PlotRecord,
+  type LandView,
   type RequestRow,
   type SnapshotMessage,
   type WorldEvent,
@@ -47,6 +48,7 @@ export type ClientState = {
   growth: GrowthView | null;
   creations: CreationsLibrary | null;
   plots: PlotRecord[];
+  land: LandView;
   displays: { creationId: string; building: string; slot: string }[];
   wander: Wander | null;
 };
@@ -74,6 +76,7 @@ let state: ClientState = {
   growth: null,
   creations: null,
   plots: [],
+  land: { x: 0, z: 0, placeId: "village", energy: 100, discovered: [], visited: [], names: [], journey: null, log: [], claims: [] },
   displays: [],
   wander: null,
 };
@@ -138,7 +141,8 @@ export function loadSnapshot(message: SnapshotMessage): void {
     blueprintApproval: message.blueprintApproval === true,
     growth: message.growth ?? state.growth,
     creations: message.creations ?? state.creations,
-    plots: Array.isArray(message.plots) ? message.plots.filter(isPlotRecord) : state.plots,
+    plots: Array.isArray(message.plots) ? message.plots.filter(isPlotRecord) : [],
+    land: message.land ?? state.land,
     displays: Array.isArray(message.displays) ? message.displays : [],
     wander: wanderFrom(events),
   });
@@ -167,6 +171,11 @@ export function setPaths(paths: PathRecord[]): void {
 
 export function setPlots(plots: PlotRecord[]): void {
   commit({ ...state, plots: plots.filter(isPlotRecord), placement: "none" });
+}
+
+export function setLand(land: LandView): void {
+  const moved = land.x !== state.land.x || land.z !== state.land.z || land.placeId !== state.land.placeId;
+  commit({ ...state, land, placement: moved ? "walk" : "none" });
 }
 
 export function setWorldObjects(objects: WorldObject[]): void {

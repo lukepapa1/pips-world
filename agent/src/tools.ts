@@ -13,7 +13,7 @@ import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
 import { continueStudy, endStudy, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
-import { explorePlot, proposeExpansion } from "./plots.js";
+import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
 import { explainToolError } from "./toolArgs.js";
 
 const TEXT_MAX = 4000;
@@ -329,32 +329,74 @@ export const PIP_TOOLS: ToolSpec[] = [
     required: ["id"],
   },
   {
-    name: "propose_expansion",
-    description:
-      "Ask the owner to open a plot that shares a side with land already open. Ask rarely, and always give your own reason. plot is the grid of a mist edge. A request already filed for that plot is returned instead. Example: propose_expansion(plot=\"1,1\", reason=\"The rocks are the next edge I can see.\").",
-    parameters: {
-      type: "object",
-      properties: {
-        plot: { type: "string", description: "Grid of the mist plot, such as two numbers separated by a comma." },
-        reason: { type: "string", description: "Why you want to go there." },
-        blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
-        while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
-      },
-      required: ["plot", "reason"],
-    },
-    required: ["plot", "reason"],
+    name: "look_around",
+    description: "See where you are, the ground, nearby places, and any points of interest if you are at one. Example: look_around().",
+    parameters: { type: "object", properties: {} },
+    required: [],
   },
   {
-    name: "explore",
-    description: "Walk to the near edge of a plot the owner has already opened. plot is its grid. Example: explore(plot=\"0,0\").",
+    name: "travel_to",
+    description:
+      "Start walking to a place. Distance costs about one tick per 40 units. Calling it again stops the current walk and starts toward the new place. Example: travel_to(place=\"Mirror Lake\").",
+    parameters: {
+      type: "object",
+      properties: { place: { type: "string", description: "A place name, such as Mirror Lake or Whispering Woods." } },
+      required: ["place"],
+    },
+    required: ["place"],
+  },
+  {
+    name: "inspect",
+    description:
+      "Look at one point of interest at the place you are at. The description is what is there. Example: inspect(poi=\"hollow-oak\").",
     parameters: {
       type: "object",
       properties: {
-        plot: { type: "string", description: "Grid of an open plot, such as two numbers separated by a comma." },
+        poi: { type: "string", description: "Point of interest id or name." },
+        place: { type: "string", description: "Optional place, if you are naming it." },
       },
-      required: ["plot"],
+      required: ["poi"],
     },
-    required: ["plot"],
+    required: ["poi"],
+  },
+  {
+    name: "return_home",
+    description: "Start the walk back to the village. Example: return_home().",
+    parameters: { type: "object", properties: {} },
+    required: [],
+  },
+  {
+    name: "name_place",
+    description: "Keep your own short note for a place you have arrived at. Example: name_place(place=\"Mirror Lake\", note=\"the quiet water\").",
+    parameters: {
+      type: "object",
+      properties: {
+        place: { type: "string", description: "Place name." },
+        note: { type: "string", description: "Your name or note for it." },
+      },
+      required: ["place", "note"],
+    },
+    required: ["place", "note"],
+  },
+  {
+    name: "stay_out",
+    description: "Sleep where you are tonight instead of being walked home. Example: stay_out().",
+    parameters: { type: "object", properties: {} },
+    required: [],
+  },
+  {
+    name: "claim_site",
+    description:
+      "Ask the owner, rarely, for a building site outside the village. You can already build in the village. Example: claim_site(place=\"Meadow Farm\", reason=\"A shed for the drying herbs.\").",
+    parameters: {
+      type: "object",
+      properties: {
+        place: { type: "string", description: "Place name." },
+        reason: { type: "string", description: "Why you want to build there." },
+      },
+      required: ["place", "reason"],
+    },
+    required: ["place", "reason"],
   },
   {
     name: "propose_mechanic",
@@ -646,10 +688,20 @@ export async function executeTool(
       return { result: openCreation(args.id), kind: null };
     case "finish_creation":
       return runFinishCreation(args, tick);
-    case "propose_expansion":
-      return proposeExpansion(args, tick);
-    case "explore":
-      return explorePlot(args, tick);
+    case "look_around":
+      return lookAround();
+    case "travel_to":
+      return travelTo(args, tick);
+    case "inspect":
+      return inspectPoi(args, tick);
+    case "return_home":
+      return returnHome(tick);
+    case "name_place":
+      return namePlace(args, tick);
+    case "stay_out":
+      return stayOut(tick);
+    case "claim_site":
+      return claimSite(args, tick);
     case "report_problem":
       return reportProblem(args, tick);
     case "propose_mechanic":

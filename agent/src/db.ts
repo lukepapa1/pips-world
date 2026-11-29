@@ -31,6 +31,10 @@ import {
   type PathRecord,
   type PlotRecord,
   STARTING_PLOTS,
+  VILLAGE_ZONE,
+  cellKey,
+  cellOf,
+  cellsInRadius,
   footprintInside,
   isPlotRecord,
   isStartingPlot,
@@ -65,6 +69,11 @@ export function openDatabase(): void {
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 3000");
   migrate();
+}
+
+export function sqlite(): Database.Database {
+  if (!db) throw new Error("Database is not open.");
+  return db;
 }
 
 export function closeDatabase(): void {
@@ -344,6 +353,7 @@ function migrate(): void {
   seedWorld();
   seedBlueprints();
   seedPlots();
+  seedLand();
   db.prepare(
     `INSERT INTO settings (key, value) VALUES ('blueprint_approval', '0')
      ON CONFLICT(key) DO NOTHING`,
@@ -1501,6 +1511,77 @@ function ensureMistFrontier(): void {
   }
 }
 
+function seedLand(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS discovered (
+      cell TEXT PRIMARY KEY
+    );
+    CREATE TABLE IF NOT EXISTS places_visited (
+      place_id TEXT PRIMARY KEY,
+      first_tick INTEGER NOT NULL,
+      last_tick INTEGER NOT NULL,
+      visits INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS discoveries (
+      id TEXT PRIMARY KEY,
+      place_id TEXT NOT NULL,
+      poi_id TEXT NOT NULL,
+      tick INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS place_names (
+      place_id TEXT PRIMARY KEY,
+      note TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS journeys (
+      id TEXT PRIMARY KEY,
+      place_id TEXT NOT NULL,
+      from_x REAL NOT NULL,
+      from_z REAL NOT NULL,
+      to_x REAL NOT NULL,
+      to_z REAL NOT NULL,
+      ticks_total INTEGER NOT NULL,
+      ticks_done INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      started_tick INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS journey_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tick INTEGER NOT NULL,
+      place_id TEXT NOT NULL,
+      text TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS claims (
+      place_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL,
+      x REAL NOT NULL,
+      z REAL NOT NULL,
+      radius REAL NOT NULL,
+      request_id TEXT NOT NULL
+    );
+  `);
+  const mark = db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`);
+  const tx = db.transaction(() => {
+    for (const key of cellsInRadius(0, 0, VILLAGE_ZONE)) mark.run(key);
+    for (const plot of listPlots()) {
+      if (plot.status !== "unlocked") continue;
+      const reach = 12;
+      const origin = cellOf(plot.gridX * 24, plot.gridZ * 24);
+      for (let cz = origin.cz - 1; cz <= origin.cz + 1; cz += 1) {
+        for (let cx = origin.cx - 1; cx <= origin.cx + 1; cx += 1) {
+          const px = (cx + 0.5) * 20;
+          const pz = (cz + 0.5) * 20;
+          if (Math.abs(px - plot.gridX * 24) <= reach && Math.abs(pz - plot.gridZ * 24) <= reach) mark.run(cellKey(cx, cz));
+        }
+      }
+    }
+  });
+  tx();
+  if (getSetting("land_x") === null) setSetting("land_x", "0");
+  if (getSetting("land_z") === null) setSetting("land_z", "0");
+  if (getSetting("land_place") === null) setSetting("land_place", "village");
+  if (getSetting("land_energy") === null) setSetting("land_energy", "100");
+}
+
 function seedPlots(): void {
   const count = db.prepare(`SELECT COUNT(*) AS n FROM plots`).get() as { n: number };
   if (count.n > 0) return;
@@ -1750,12 +1831,24 @@ export function resetLaunchPlots(): void {
     const keep = STARTING_PLOTS.map(([gridX, gridZ]) => plotId(gridX, gridZ));
     db.prepare(`DELETE FROM plots WHERE id NOT IN (${keep.map(() => "?").join(", ")})`).run(...keep);
     ensureMistFrontier();
+    db.prepare(`DELETE FROM discovered`).run();
+    db.prepare(`DELETE FROM places_visited`).run();
+    db.prepare(`DELETE FROM discoveries`).run();
+    db.prepare(`DELETE FROM place_names`).run();
+    db.prepare(`DELETE FROM journeys`).run();
+    db.prepare(`DELETE FROM journey_log`).run();
+    db.prepare(`DELETE FROM claims`).run();
+    setSetting("land_x", "0");
+    setSetting("land_z", "0");
+    setSetting("land_place", "village");
+    setSetting("land_energy", "100");
+    setSetting("stay_out", "0");
+    for (const key of cellsInRadius(0, 0, VILLAGE_ZONE)) {
+      db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`).run(key);
+    }
     for (const object of listWorldObjects()) {
       if (object.createdBy !== "pip") continue;
-      const home = STARTING_PLOTS.some(([gridX, gridZ]) =>
-        footprintInside(gridX, gridZ, object.x, object.z, 0),
-      );
-      if (!home) deleteWorldObject(object.id);
+      if (Math.hypot(object.x, object.z) > VILLAGE_ZONE) deleteWorldObject(object.id);
     }
   });
   tx();

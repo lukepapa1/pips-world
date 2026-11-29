@@ -38,6 +38,7 @@ test("build and design accept the shapes the model returned, plus the aliases", 
   const args = await import("./toolArgs.js");
   const loop = await import("./loop.js");
   db.openDatabase();
+  (await import("./runtimeConfig.js")).runtimeConfig().dailyRequestCap = 8;
   const flags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
   const build = tools.PIP_TOOLS.find((tool) => tool.name === "build");
   const design = tools.PIP_TOOLS.find((tool) => tool.name === "design_blueprint");
@@ -190,11 +191,16 @@ test("build and design accept the shapes the model returned, plus the aliases", 
     { name: "save_note", raw: '{"topic":"clouds","text":"A wide base stays up."}', expect: /Note saved under clouds/ },
     { name: "search_notes", raw: '{"topic":"clouds"}', expect: /clouds/ },
     { name: "list_creations", raw: '{"filter":""}', expect: /Red square|No creations/ },
-    { name: "explore", raw: '{"plot":"0,1"}', expect: /Walking to the edge/ },
-    { name: "propose_expansion", raw: '{"plot":"1,1","reason":"The rocks are the next edge."}', expect: /Filed for the owner/ },
+    { name: "look_around", raw: "{}", expect: /village|energy|Ground/ },
+    { name: "travel_to", raw: '{"place":"Mirror Lake"}', expect: /Walking to Mirror Lake/ },
     {
       name: "propose_mechanic",
       raw: '{"title":"Swinging Gate","detail":"A gate that swings when nudged."}',
+      expect: /Filed for the owner/,
+    },
+    {
+      name: "claim_site",
+      raw: '{"place":"Meadow Farm","reason":"A shed for the drying herbs."}',
       expect: /Filed for the owner/,
     },
     {
@@ -331,6 +337,7 @@ test("build and design accept the shapes the model returned, plus the aliases", 
   assert.equal(notice, "The build and design tools had a bug that has now been fixed. You can try them again.");
   assert.equal(loop.toolFixNotice(), "");
 
+  (await import("./runtimeConfig.js")).runtimeConfig().dailyRequestCap = 2;
   db.closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
 });

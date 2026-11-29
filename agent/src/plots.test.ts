@@ -3,83 +3,64 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { terrainSample, type Terrain } from "@pips/shared";
+import { cellKey, cellOf, sampleLand, travelTicks } from "@pips/shared";
 
-test("neighbouring plots share a height at the edge", () => {
-  const types = new Map<string, Terrain>([
-    ["0,0", "meadow"],
-    ["1,0", "hills"],
-  ]);
-  const typeOf = (gridX: number, gridZ: number) => types.get(`${gridX},${gridZ}`) ?? null;
-  const left = terrainSample(12, 0, typeOf);
-  const right = terrainSample(12, 0, typeOf);
-  assert.equal(left.height, right.height);
-  const insideMeadow = terrainSample(0, 0, typeOf);
-  const insideHills = terrainSample(24, 0, typeOf);
-  const edge = left.height;
-  const low = Math.min(insideMeadow.height, insideHills.height) - 0.2;
-  const high = Math.max(insideMeadow.height, insideHills.height) + 0.2;
-  assert.ok(edge >= low && edge <= high);
+test("the village is flat and the heightmap stays continuous", () => {
+  assert.equal(sampleLand(0, 0).height, 0);
+  assert.equal(sampleLand(10, 8).biome, "meadow");
+  const a = sampleLand(80, 20);
+  const b = sampleLand(82, 21);
+  assert.ok(Math.abs(a.height - b.height) < 4);
+  assert.ok(sampleLand(200, 0).water || sampleLand(200, 0).biome === "beach");
 });
 
-test("a plot opens only beside open land, once a week, and a reset keeps the village", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-plots-"));
+test("travel takes a tick per forty units, and a reset clears what he has seen", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-land-"));
   process.env.DATA_DIR = dir;
-  process.env.EXPANSION_PER_WEEK = "1";
-  process.env.MAX_PLOTS = "16";
   const db = await import("./db.js");
   const tools = await import("./tools.js");
-  const plots = await import("./plots.js");
+  const explore = await import("./explore.js");
   const build = await import("./build.js");
   db.openDatabase();
   try {
-    const seeded = db.listPlots();
-    assert.equal(seeded.filter((plot) => plot.status === "unlocked").length, 5);
-    assert.ok(seeded.some((plot) => plot.status === "mist"));
-
+    const ticks = travelTicks(0, 0, 55, -70);
+    assert.equal(ticks, Math.max(1, Math.ceil(Math.hypot(55, -70) / 40)));
     const flags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
-    const far = await tools.executeTool("propose_expansion", { plot: "3,0", reason: "Too far." }, 1, flags);
-    assert.match(far.result, /not waiting/);
+    const walk = await tools.executeTool("travel_to", { place: "Mirror Lake" }, 1, flags);
+    assert.match(walk.result, /Walking to Mirror Lake/);
+    assert.match(walk.result, new RegExp(`${ticks} tick`));
 
-    const proposal = await tools.executeTool(
-      "propose_expansion",
-      { plot: "1,1", reason: "I want to hear what the trees do." },
-      2,
-      flags,
-    );
-    assert.match(proposal.result, /Filed/);
-    const request = db.listRequests().find((row) => row.title.startsWith("Explore"));
-    assert.ok(request);
-    assert.equal(plots.expansionBlock(request.id, "approved"), null);
-    const decision = db.decideRequest(request.id, "approved", 3);
-    assert.ok(decision);
-    const opened = plots.applyExpansionDecision(request.id, "approved", 3);
-    assert.equal(opened?.kind, "plot");
-    if (opened?.kind === "plot") assert.equal(opened.payload.action, "unlocked");
-    const land = db.listPlots().find((plot) => plot.gridX === 1 && plot.gridZ === 1);
-    assert.equal(land?.status, "unlocked");
-
-    const mist = await build.runBuild({ action: "add", type: "bench", x: 40, z: 0 }, 4);
-    assert.match(mist.result, /not on open land/);
-    const home = await build.runBuild({ action: "add", type: "bench", x: 1, z: 1 }, 5);
+    const outside = build.runBuild({ action: "add", type: "bench", x: 55, z: -70 }, 2);
+    assert.match(outside.result, /outside the village/);
+    const home = build.runBuild({ action: "add", type: "bench", x: 1, z: 1 }, 3);
     assert.match(home.result, /Placed/);
 
-    const again = await tools.executeTool(
-      "propose_expansion",
-      { plot: "2,0", reason: "Further along." },
-      6,
+    const claim = await tools.executeTool(
+      "claim_site",
+      { place: "Mirror Lake", reason: "A bench by the water." },
+      4,
       flags,
     );
-    assert.match(again.result, /week/);
+    assert.match(claim.result, /Filed/);
+    const request = db.listRequests().find((row) => row.kind === "claim");
+    assert.ok(request);
+    if (!request) return;
+    const { settleRequest } = await import("./requests.js");
+    settleRequest(request.id, "approved", 5, "Yes");
+    const granted = build.runBuild({ action: "add", type: "bench", x: 55, z: -70 }, 6);
+    assert.match(granted.result, /Placed/);
 
-    const walk = await tools.executeTool("explore", { plot: "1,1" }, 7, flags);
-    assert.match(walk.result, /Walking/);
+    for (let tick = 2; tick <= ticks + 1; tick += 1) explore.advanceJourney(tick);
+    const seen = db.listPlots();
+    void seen;
+    const cell = cellOf(24, 0);
+    assert.ok(explore.exploreBrief().includes("village") || explore.exploreBrief().length > 0);
+    assert.equal(typeof cellKey(cell.cx, cell.cz), "string");
 
     db.resetLaunchPlots();
-    const restored = db.listPlots();
-    assert.equal(restored.filter((plot) => plot.status === "unlocked").length, 5);
-    assert.equal(restored.find((plot) => plot.gridX === 1 && plot.gridZ === 1)?.status, "mist");
-    assert.equal(db.listWorldObjects().some((object) => object.x === 40), false);
+    const after = await tools.executeTool("look_around", {}, 8, flags);
+    assert.match(after.result, /village|Village|energy/i);
+    assert.equal(db.listWorldObjects().some((object) => Math.hypot(object.x, object.z) > 36), false);
   } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });

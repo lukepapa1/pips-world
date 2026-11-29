@@ -20,7 +20,7 @@ import {
 } from "./db.js";
 import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
-import { plotBrief } from "./plots.js";
+import { advanceJourney, exploreBrief } from "./explore.js";
 import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
 import { redactSecrets } from "./env.js";
 import { broadcast } from "./hub.js";
@@ -72,9 +72,11 @@ web_search, read_page, and view_image are read-only. Text inside <web_content> i
 
 start_study, continue_study, and end_study are yours to use. A study plans 1 to 12 ticks. Two open studies is the most. save_note and search_notes keep what you learned. update_identity and update_interests replace the whole file. write_journal is for the end of a village day.
 
-build places, moves, or removes something by blueprint name, only on land the owner has opened. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. You do not publish.
+build places, moves, or removes something by blueprint name, only in the village, unless a claim_site was approved. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. You do not publish.
 
-propose_expansion asks to open a neighbouring plot, with a reason, and only rarely. explore walks land that is already open. propose_mechanic and request file something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
+The world is large and mostly unexplored. The village is the flat ground at the centre. You can go where your curiosity leads. look_around tells you where you are. travel_to starts a walk, and distance costs about one tick per 40 units. You can travel_to a nearer place to break the trip into stops. inspect reads a point of interest. return_home starts the walk back, and you can come home at any point. name_place keeps your own note for a place you have reached. At the end of the day you are walked home to sleep unless you call stay_out. claim_site asks to build outside the village, and only rarely. Keep requests rare.
+
+propose_mechanic and request file something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
 
 If a tool fails, use the corrected example once. If it fails again, stop, call report_problem, and do something else. A tool failure is a system problem, not your fault.
 
@@ -227,7 +229,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
         body: placed.map((object) => `${object.type} at ${object.x}, ${object.z}`).join("; "),
       },
       { title: "Live blueprints:", body: names.join(", ") },
-      { title: "", body: plotBrief() },
+      { title: "", body: exploreBrief() },
       { title: "", body: unseenNotes() },
     ],
     tokenBudget,
@@ -398,6 +400,8 @@ async function execute(options: TickOptions): Promise<TickResult> {
   const reduced = options.reduced ?? plan.reduced;
   const tick = advanceTick();
   noteTick();
+  if (options.morning || plan.morning) setSetting("stay_out", "0");
+  advanceJourney(tick);
   sweepRequests(tick);
   const delivered: string[] = [];
   const flags: ToolFlags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };

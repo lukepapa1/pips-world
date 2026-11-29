@@ -413,7 +413,7 @@ function openOptions(studies: { topic: string }[], notes: { topic: string }[]): 
     options.push(`Draft creation: ${creation.title}.`);
   }
   const fillers = [
-    "Free exploration of land that is already open.",
+    "Walk somewhere in the world beyond the village.",
     "Walk to a place in the village.",
     "Look at something you have already made.",
   ];

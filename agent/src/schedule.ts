@@ -11,7 +11,9 @@ import { redactSecrets } from "./env.js";
 import { claimSlot, finishSlot } from "./db.js";
 import { currentDecision, currentSlotId, describeDecision, noteGrowthDay, paceCron, startupLine } from "./growth.js";
 import { callsToday, caps } from "./usage.js";
+import { settleForSleep } from "./explore.js";
 import { runAgentTick, tickInProgress } from "./loop.js";
+import { currentTick } from "./tickState.js";
 import { runEveningReflection, runWeeklyReflection } from "./reflect.js";
 
 let tasks: Array<{ stop: () => void | Promise<void>; destroy?: () => void | Promise<void> }> = [];
@@ -43,6 +45,7 @@ export function runScheduledTick(): void {
   const limits = caps();
   console.log(describeDecision(decision, callsToday(), limits.calls));
   if (decision.action === "sleep") {
+    settleForSleep(currentTick());
     noteGrowthDay(decision.action);
     skipSlot(slot, "Pip is asleep.");
     return;

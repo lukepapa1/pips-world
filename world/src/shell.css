@@ -82,7 +82,7 @@ body:not([data-tab="world"]) #plot-map {
 #open-map, #quality, #find-pip {
   min-width: 44px;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   font-size: 14px;
   background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
   color: var(--ink);
@@ -90,12 +90,25 @@ body:not([data-tab="world"]) #plot-map {
   backdrop-filter: blur(12px);
 }
 
+#open-map {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#mini-map {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
 #plot-map {
   position: absolute;
   left: max(12px, env(safe-area-inset-left));
   bottom: calc(168px + env(safe-area-inset-bottom));
   z-index: 7;
-  width: 244px;
+  width: min(320px, calc(100vw - 24px));
   padding: 12px;
   background: var(--paper);
   color: var(--ink);
@@ -121,8 +134,9 @@ body:not([data-tab="world"]) #plot-map {
 
 #plot-map canvas {
   display: block;
-  width: 220px;
-  height: 220px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
   border-radius: 12px;
 }
 

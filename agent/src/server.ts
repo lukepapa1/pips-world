@@ -28,7 +28,6 @@ import {
   listEvents,
   listJournal,
   listDisplays,
-  listPlots,
   listRequests,
   listWorldObjects,
   markAllDiaryRead,
@@ -47,7 +46,7 @@ import { tickInProgress, runAgentTick } from "./loop.js";
 import { currentWorldState, setSeasonPreview } from "./season.js";
 import { overviewPayload, publicOverviewEnabled } from "./overview.js";
 import { currentTick } from "./tickState.js";
-import { expansionBlock } from "./plots.js";
+import { landView } from "./landStore.js";
 import { settleRequest } from "./requests.js";
 import { endStudy, growthView, setAwakeHours, setPace, setReadCap } from "./growth.js";
 import {
@@ -85,7 +84,8 @@ function snapshot(): SnapshotMessage {
     blueprintApproval: blueprintApprovalRequired(),
     growth: growthView(),
     creations: libraryView(),
-    plots: listPlots(),
+    plots: [],
+    land: landView(),
     displays: listDisplays(),
   };
 }
@@ -684,11 +684,6 @@ export function startServer(): http.Server {
         return;
       }
 
-      const blocked = expansionBlock(message.requestId, message.decision);
-      if (blocked) {
-        socket.send(JSON.stringify({ type: "error", message: blocked }));
-        return;
-      }
       const event = settleRequest(message.requestId, message.decision, tick, message.note ?? "");
       if (!event) {
         socket.send(

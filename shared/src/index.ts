@@ -3,6 +3,7 @@ import type { CreationsLibrary } from "./creations.js";
 import type { GrowthPace, GrowthView } from "./growth.js";
 import type { BuildAction, WorldObject } from "./objects.js";
 import type { PlotRecord } from "./plots.js";
+import type { LandView } from "./land.js";
 
 export type { BuildAction, BuildableType, PlaceType, WorldObject } from "./objects.js";
 export type {
@@ -82,6 +83,26 @@ export {
   starterObjects,
 } from "./objects.js";
 export type { PlotRecord, PlotStatus, Terrain, TerrainSample } from "./plots.js";
+export type { Biome, LandClaim, LandJourney, LandLog, LandName, LandSample, LandView, LandVisit } from "./land.js";
+export {
+  DISCOVERY_CELL,
+  REVEAL_RADIUS,
+  TRAVEL_UNITS_PER_TICK,
+  VILLAGE_ZONE,
+  WORLD_HALF,
+  WORLD_SIZE,
+  cellKey,
+  cellOf,
+  cellsInRadius,
+  clampToWorld,
+  inVillage,
+  journeyPoint,
+  sampleLand,
+  shoreX,
+  travelTicks,
+} from "./land.js";
+export type { PlaceDef, PointOfInterest } from "./places.js";
+export { PLACES, VILLAGE_PLACE, nearestPlaces, placeById, placeByQuery, pointOf, routeOf } from "./places.js";
 export {
   PLOT_SIZE,
   PLOT_STATUSES,
@@ -411,6 +432,7 @@ export type SnapshotMessage = {
   growth: GrowthView;
   creations: CreationsLibrary;
   plots: PlotRecord[];
+  land: LandView;
   displays?: { creationId: string; building: string; slot: string }[];
 };
 
@@ -428,6 +450,7 @@ export type ServerMessage =
   | { type: "growth"; growth: GrowthView }
   | { type: "creations"; creations: CreationsLibrary }
   | { type: "plots"; plots: PlotRecord[] }
+  | { type: "land"; land: LandView }
   | { type: "requests"; requests: RequestRow[] }
   | { type: "error"; message: string };
 

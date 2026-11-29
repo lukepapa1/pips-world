@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MOUSE, TOUCH } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { clampToUnlockedLand, fromTemplate, type BuildingId } from "@pips/shared";
+import { clampToWorld, fromTemplate, sampleLand, type BuildingId } from "@pips/shared";
 import { makeBuildingMesh, setCutaway, setWindowsGlow } from "./buildingMesh";
 import type { ClientState } from "../state";
 import { getState } from "../state";
@@ -13,7 +13,7 @@ import { createSeasonFx } from "./seasonFx";
 import { createPip } from "./pip";
 import { loadQuality, saveQuality, type Quality } from "./quality";
 import { actionOf, createVillage, type WorldAction } from "./village";
-import { createPlots } from "./plots";
+import { createTerrain } from "./terrain";
 import { notePip } from "../plotMap";
 
 export type SceneHandle = {
@@ -29,7 +29,7 @@ export function mountScene(
 ): SceneHandle {
   const scene = new THREE.Scene();
 
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 520);
   camera.position.set(13, 15, 15);
 
   let quality = loadQuality();
@@ -55,7 +55,7 @@ export function mountScene(
   const atmosphere = createAtmosphere(scene, renderer);
   atmosphere.setQuality(quality);
   const village = createVillage(scene, quality);
-  const plots = createPlots(scene);
+  const terrain = createTerrain(scene);
   const life = createLife(scene);
   life.setQuality(quality);
   const seasonFx = createSeasonFx(scene, quality);
@@ -336,7 +336,7 @@ export function mountScene(
   }
 
   function glideToGround(point: THREE.Vector3): void {
-    const clamped = clampToUnlockedLand(point.x, point.z, getState().plots);
+    const clamped = clampToWorld(point.x, point.z);
     const target = new THREE.Vector3(clamped.x, 0.4, clamped.z);
     const offset = camera.position.clone().sub(controls.target);
     if (offset.length() < 2) offset.set(8, 10, 10);
@@ -480,7 +480,8 @@ export function mountScene(
     pip.update(dt);
     const pipAt = new THREE.Vector3();
     pip.group.getWorldPosition(pipAt);
-    plots.update(dt, camera, pipAt, quality, atmosphere.look.weights);
+    const world = getState().world;
+    terrain.update(camera, quality, world?.season ?? "summer", world?.period ?? "afternoon", elapsed);
     notePip(pipAt.x, pipAt.z);
     controls.update();
     renderer.render(scene, camera);
@@ -643,7 +644,7 @@ export function mountScene(
         requests: state.requests.map((request) => ({ title: request.title, waiting: request.status === "waiting" })),
         season: roomSeason,
       });
-      plots.sync(state.plots);
+      terrain.sync(state.land);
       if (state.world) atmosphere.setWorld(state.world);
       if (!primedFinished) {
         for (const event of state.events) {
@@ -658,6 +659,16 @@ export function mountScene(
         }
       }
       if (state.placement === "none") return;
+      const away = Math.hypot(state.land.x, state.land.z) > 8 || (state.land.journey?.status === "traveling");
+      if (away) {
+        const height = sampleLand(state.land.x, state.land.z).height;
+        const point = new THREE.Vector3(state.land.x, height, state.land.z);
+        const face = point.clone().add(new THREE.Vector3(0, 0, 1));
+        goal = null;
+        if (state.placement === "jump") pip.placeAt(point, face);
+        else pip.walkTo(point, face);
+        return;
+      }
       if (state.wander) {
         const point = new THREE.Vector3(state.wander.x, 0, state.wander.z);
         const face = new THREE.Vector3(state.wander.x, 0, state.wander.z + 1);

@@ -19,7 +19,7 @@ import {
   updateWorldObject,
 } from "./db.js";
 import { noteDuplicate } from "./duplicates.js";
-import { canBuildAt } from "./plots.js";
+import { canBuildAt } from "./explore.js";
 import { broadcast } from "./hub.js";
 import type { ToolOutcome } from "./tools.js";
 import { buildCap, buildsLeft, noteBuild } from "./usage.js";
@@ -124,7 +124,7 @@ function addObject(
   tick: number,
 ): ToolOutcome {
   const radius = radiusOf({ type, blueprint: type });
-  if (!canBuildAt(x, z, radius)) return { result: "That spot is not on open land.", kind: null };
+  if (!canBuildAt(x, z, radius)) return { result: "That spot is outside the village. claim_site asks before you build there.", kind: null };
   const twin = objects.find((object) => object.type === type && Math.hypot(object.x - x, object.z - z) < 1.5);
   if (twin) {
     noteDuplicate();
@@ -167,7 +167,7 @@ function moveObject(
     return { result: "The houses and the trees that were already here stay where they are.", kind: null };
   }
   const radius = radiusOf(target);
-  if (!canBuildAt(x, z, radius)) return { result: "That spot is not on open land.", kind: null };
+  if (!canBuildAt(x, z, radius)) return { result: "That spot is outside the village. claim_site asks before you build there.", kind: null };
   const blocked = objects.some(
     (object) => object.id !== target.id && overlaps({ x, z, type: target.type }, object, radius, radiusOf(object)),
   );

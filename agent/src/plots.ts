@@ -17,7 +17,6 @@ import {
 } from "./db.js";
 import { fileRequest } from "./requests.js";
 import { broadcast } from "./hub.js";
-import { runtimeConfig } from "./runtimeConfig.js";
 import type { ToolOutcome } from "./tools.js";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -88,8 +87,6 @@ export function plotBrief(): string {
     .filter((plot) => plot.status === "mist" || plot.status === "proposed")
     .sort((a, b) => a.gridX - b.gridX || a.gridZ - b.gridZ);
   const opened = open.filter((plot) => !isStartingPlot(plot.gridX, plot.gridZ));
-  const cap = runtimeConfig().expansionPerWeek;
-  const room = runtimeConfig().maxPlots;
   const lines = [
     `Open land: ${open.map((plot) => `${plot.name} (${plot.type}, grid ${plot.gridX},${plot.gridZ})`).join("; ") || "none"}.`,
   ];
@@ -103,9 +100,7 @@ export function plotBrief(): string {
       ? `Edges still in mist: ${edges.map((plot) => `${plot.name} (${plot.type}, grid ${plot.gridX},${plot.gridZ}${plot.status === "proposed" ? ", asked" : ""})`).join("; ")}.`
       : "No mist edges are waiting.",
   );
-  lines.push(
-    `propose_expansion takes one of those grids and a reason. At most ${cap} can be approved in a week. The world holds ${room} open plots.`,
-  );
+  lines.push("The land beyond the village is walked with travel_to. Building outside the village uses claim_site.");
   return lines.join("\n");
 }
 
@@ -136,12 +131,6 @@ export function proposeExpansion(args: Record<string, unknown>, tick: number): T
   if (pending && pending.id !== plot.id) {
     return { result: "A request to explore is already waiting.", kind: null };
   }
-  if (unlockedPlots().length >= runtimeConfig().maxPlots) {
-    return { result: "The world is already as large as it can be.", kind: null };
-  }
-  if (expansionsThisWeek() >= runtimeConfig().expansionPerWeek) {
-    return { result: "An expansion was already opened this week.", kind: null };
-  }
   const title = exploreTitle(plot.gridX, plot.gridZ, plot.type).slice(0, 120);
   const body = `${reason.slice(0, 500)}\n\nTerrain: ${plot.type}.`;
   const blocks = typeof args.blocks === "string" ? args.blocks : "";
@@ -167,8 +156,7 @@ export function expansionBlock(requestId: string, decision: "approved" | "denied
   if (decision !== "approved") return null;
   const plot = plotForRequest(requestId);
   if (!plot) return null;
-  if (unlockedPlots().length >= runtimeConfig().maxPlots) return "The world is already as large as it can be.";
-  if (expansionsThisWeek() >= runtimeConfig().expansionPerWeek) return "An expansion was already opened this week.";
+  void expansionsThisWeek;
   return null;
 }
 

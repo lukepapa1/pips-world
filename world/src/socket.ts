@@ -24,6 +24,7 @@ import {
   setCreations,
   setGrowth,
   setConnected,
+  setLand,
   setPaths,
   setPlots,
   setRequests,
@@ -40,6 +41,7 @@ let objectQueue: ServerMessage | null = null;
 let blueprintQueue: { blueprints: BlueprintRecord[]; blueprintApproval: boolean } | null = null;
 let pathQueue: PathRecord[] | null = null;
 let plotQueue: PlotRecord[] | null = null;
+let landQueue: import("@pips/shared").LandView | null = null;
 let reconnectTimer = 0;
 
 export function send(message: ClientMessage): boolean {
@@ -63,6 +65,7 @@ export function connect(): void {
   blueprintQueue = null;
   pathQueue = null;
   plotQueue = null;
+  landQueue = null;
   setConnected(false);
 
   socket.addEventListener("open", () => {
@@ -94,6 +97,8 @@ export function connect(): void {
       pathQueue = null;
       if (plotQueue) setPlots(plotQueue);
       plotQueue = null;
+      if (landQueue) setLand(landQueue);
+      landQueue = null;
       return;
     }
     if (message.type === "blueprints") {
@@ -112,6 +117,11 @@ export function connect(): void {
     }
     if (message.type === "requests") {
       setRequests(message.requests);
+      return;
+    }
+    if (message.type === "land") {
+      if (!haveSnapshot) landQueue = message.land;
+      else setLand(message.land);
       return;
     }
     if (message.type === "plots") {

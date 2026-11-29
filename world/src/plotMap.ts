@@ -1,15 +1,5 @@
-import type { PlotRecord, Terrain } from "@pips/shared";
+import { PLACES, WORLD_HALF, cellKey, cellOf, journeyPoint, sampleLand } from "@pips/shared";
 import { getState, subscribe } from "./state";
-
-const FILL: Record<Terrain, string> = {
-  meadow: "#7d9954",
-  forest: "#3f6b3c",
-  beach: "#e4d2a8",
-  hills: "#8a9a6a",
-  wetland: "#5d7a62",
-  lake: "#6aa0b8",
-  rocky: "#8a8178",
-};
 
 let pipX = 0;
 let pipZ = 0;
@@ -19,59 +9,82 @@ export function notePip(x: number, z: number): void {
   pipZ = z;
 }
 
-function draw(canvas: HTMLCanvasElement, plots: PlotRecord[]): void {
+function openCell(x: number, z: number): boolean {
+  const land = getState().land;
+  if (Math.hypot(x, z) < 44) return true;
+  if (Math.hypot(x - land.x, z - land.z) < 24) return true;
+  const cell = cellOf(x, z);
+  return land.discovered.includes(cellKey(cell.cx, cell.cz));
+}
+
+export function paintWorldMap(canvas: HTMLCanvasElement, size: number): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  const size = 220;
   canvas.width = Math.floor(size * ratio);
   canvas.height = Math.floor(size * ratio);
   canvas.style.width = `${size}px`;
   canvas.style.height = `${size}px`;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, size, size);
-  context.fillStyle = "#f6f0e4";
-  context.fillRect(0, 0, size, size);
-  if (plots.length === 0) return;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const plot of plots) {
-    minX = Math.min(minX, plot.gridX);
-    maxX = Math.max(maxX, plot.gridX);
-    minZ = Math.min(minZ, plot.gridZ);
-    maxZ = Math.max(maxZ, plot.gridZ);
-  }
-  const cols = maxX - minX + 1;
-  const rows = maxZ - minZ + 1;
-  const cell = Math.min(36, Math.floor((size - 28) / Math.max(cols, rows)));
-  const originX = (size - cols * cell) / 2;
-  const originY = (size - rows * cell) / 2;
-  for (const plot of plots) {
-    const x = originX + (plot.gridX - minX) * cell;
-    const y = originY + (maxZ - plot.gridZ) * cell;
-    const open = plot.status === "unlocked";
-    context.fillStyle = open ? FILL[plot.type] : "rgba(226, 232, 228, 0.95)";
-    context.fillRect(x + 2, y + 2, cell - 4, cell - 4);
-    context.strokeStyle = open ? "rgba(42, 36, 28, 0.25)" : "rgba(42, 36, 28, 0.18)";
-    context.strokeRect(x + 2, y + 2, cell - 4, cell - 4);
-    if (!open) {
-      context.fillStyle = "#2a241c";
-      context.font = "600 14px Nunito, sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText("?", x + cell / 2, y + cell / 2);
+  const steps = size < 80 ? 48 : 96;
+  const cell = size / steps;
+  const span = WORLD_HALF * 2;
+  for (let row = 0; row < steps; row += 1) {
+    for (let col = 0; col < steps; col += 1) {
+      const x = -WORLD_HALF + ((col + 0.5) / steps) * span;
+      const z = WORLD_HALF - ((row + 0.5) / steps) * span;
+      const sample = sampleLand(x, z);
+      const seen = openCell(x, z);
+      if (seen) context.fillStyle = `rgb(${Math.round(sample.r * 255)}, ${Math.round(sample.g * 255)}, ${Math.round(sample.b * 255)})`;
+      else {
+        const shade = 180 + Math.round(sample.height * 4);
+        context.fillStyle = `rgb(${shade}, ${shade + 6}, ${shade + 12})`;
+      }
+      context.fillRect(col * cell, row * cell, cell + 0.5, cell + 0.5);
     }
   }
-  const px = originX + ((pipX / 24) - minX + 0.5) * cell;
-  const py = originY + (maxZ - pipZ / 24 + 0.5) * cell;
+  const land = getState().land;
+  const project = (x: number, z: number) => ({
+    x: ((x + WORLD_HALF) / span) * size,
+    y: ((WORLD_HALF - z) / span) * size,
+  });
+  const visited = new Set(land.visited.map((visit) => visit.placeId));
+  context.lineWidth = 1.5;
+  for (const place of PLACES) {
+    if (!visited.has(place.id) && !openCell(place.x, place.z)) continue;
+    const point = project(place.x, place.z);
+    context.beginPath();
+    context.fillStyle = visited.has(place.id) ? "#2f6b4f" : "#2c455c";
+    context.arc(point.x, point.y, size < 80 ? 2 : 4, 0, Math.PI * 2);
+    context.fill();
+    if (size >= 80 && visited.has(place.id)) {
+      const named = land.names.find((item) => item.placeId === place.id);
+      context.fillStyle = "#2a241c";
+      context.font = "600 11px Nunito, sans-serif";
+      context.textAlign = "center";
+      context.fillText(named?.note || place.name, point.x, point.y - 7);
+    }
+  }
+  if (land.journey?.status === "traveling") {
+    const mid = journeyPoint(land.journey);
+    const a = project(land.journey.fromX, land.journey.fromZ);
+    const b = project(mid.x, mid.z);
+    const c = project(land.journey.toX, land.journey.toZ);
+    context.beginPath();
+    context.strokeStyle = "#8e3b28";
+    context.lineWidth = size < 80 ? 1 : 2;
+    context.moveTo(a.x, a.y);
+    context.lineTo(b.x, b.y);
+    context.lineTo(c.x, c.y);
+    context.stroke();
+  }
+  const pip = project(pipX || land.x, pipZ || land.z);
   context.beginPath();
   context.fillStyle = "#8e3b28";
-  context.arc(px, py, 4.5, 0, Math.PI * 2);
+  context.arc(pip.x, pip.y, size < 80 ? 2.5 : 5, 0, Math.PI * 2);
   context.fill();
-  context.lineWidth = 1.5;
   context.strokeStyle = "#f6f0e4";
+  context.lineWidth = 1.5;
   context.stroke();
 }
 
@@ -79,6 +92,7 @@ export function mountPlotMap(): void {
   const open = document.getElementById("open-map");
   const panel = document.getElementById("plot-map");
   const canvas = document.getElementById("plot-map-canvas");
+  const mini = document.getElementById("mini-map");
   const close = document.getElementById("close-map");
   if (!(open instanceof HTMLButtonElement)) return;
   if (!(panel instanceof HTMLElement)) return;
@@ -86,8 +100,8 @@ export function mountPlotMap(): void {
   if (!(close instanceof HTMLButtonElement)) return;
 
   const paint = () => {
-    if (panel.hidden) return;
-    draw(canvas, getState().plots);
+    if (mini instanceof HTMLCanvasElement) paintWorldMap(mini, 36);
+    if (!panel.hidden) paintWorldMap(canvas, 280);
   };
   open.addEventListener("click", () => {
     panel.hidden = !panel.hidden;
@@ -99,5 +113,6 @@ export function mountPlotMap(): void {
     open.setAttribute("aria-expanded", "false");
   });
   subscribe(() => paint());
-  window.setInterval(paint, 400);
+  window.setInterval(paint, 500);
+  paint();
 }

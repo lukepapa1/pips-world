@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { RequestRow, WorldEvent } from "@pips/shared";
+import { placeByQuery, type RequestRow, type WorldEvent } from "@pips/shared";
 import { approveBlueprint } from "./blueprints.js";
 import { ownerDate } from "./clock.js";
 import { publishCreation } from "./creations.js";
@@ -14,13 +14,13 @@ import {
 import { nearDuplicate } from "./duplicates.js";
 import { broadcast } from "./hub.js";
 import { digestLink, notifyOwner } from "./notify.js";
-import { applyExpansionDecision } from "./plots.js";
+import { landView, saveClaim } from "./landStore.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-export type RequestKind = "expansion" | "mechanic" | "blueprint" | "publish" | "request" | "problem";
+export type RequestKind = "expansion" | "claim" | "mechanic" | "blueprint" | "publish" | "request" | "problem";
 
 export function ageOf(iso: string, now = Date.now()): string {
   const ms = Math.max(0, now - Date.parse(iso));
@@ -99,11 +99,20 @@ export function fileRequest(input: {
 
 function effectFor(row: RequestRow, decision: "approved" | "denied" | "expired", tick: number): string {
   if (decision === "expired") return "No answer. Carry on without it.";
-  if (row.kind === "expansion") {
-    const opened = applyExpansionDecision(row.id, decision === "approved" ? "approved" : "denied", tick);
-    if (decision === "denied") return "The plot stays in the mist.";
-    if (opened?.kind === "plot") return `${opened.payload.name} is open (${opened.payload.terrain}).`;
-    return "The plot could not be opened.";
+  if (row.kind === "claim" || row.kind === "expansion") {
+    const place = placeByQuery(row.target);
+    if (!place) return decision === "approved" ? "The site is open to build." : "The site was not granted.";
+    saveClaim({
+      placeId: place.id,
+      status: decision === "approved" ? "approved" : "denied",
+      x: place.x,
+      z: place.z,
+      radius: 18,
+      requestId: row.id,
+    });
+    broadcast({ type: "land", land: landView() });
+    if (decision === "denied") return `${place.name} stays as it is.`;
+    return `${place.name} is open as a building site.`;
   }
   if (row.kind === "blueprint") {
     const [name, versionText] = row.target.split("@");

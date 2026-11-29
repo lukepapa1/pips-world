@@ -1,10 +1,10 @@
-import { BUILDING_NAMES, isBuildingId, type BlueprintRecord, type WorldEvent } from "@pips/shared";
+import { BUILDING_NAMES, isBuildingId, placeById, type BlueprintRecord, type WorldEvent } from "@pips/shared";
 import * as THREE from "three";
 import { eventText } from "./describe";
 import { makeBlueprintMesh } from "./render/blueprintMesh";
 import type { ClientState } from "./state";
 
-export type OverviewTab = "now" | "mind" | "making" | "blueprints" | "stats";
+export type OverviewTab = "now" | "mind" | "making" | "blueprints" | "stats" | "places";
 
 export type OverviewData = {
   now: { season: string; time: string; zoneName: string; date: string; period: string };
@@ -65,6 +65,7 @@ const TABS: { id: OverviewTab; label: string }[] = [
   { id: "making", label: "Making" },
   { id: "blueprints", label: "Blueprints" },
   { id: "stats", label: "Stats" },
+  { id: "places", label: "Places" },
 ];
 
 const BLUEPRINT_PAGE = 12;
@@ -389,6 +390,29 @@ function statsTab(data: OverviewData | null, error: string): string {
   </section>`;
 }
 
+function placesTab(state: ClientState): string {
+  const land = state.land;
+  const visits = land.visited
+    .map((visit) => {
+      const place = placeById(visit.placeId);
+      const note = land.names.find((item) => item.placeId === visit.placeId)?.note;
+      const label = note ? `${place?.name ?? visit.placeId} · ${note}` : place?.name ?? visit.placeId;
+      return `<li><strong>${esc(label)}</strong> <span class="muted">tick ${visit.firstTick}</span></li>`;
+    })
+    .join("");
+  const log = land.log.map((line) => `<li>${esc(line.text)} <span class="muted">tick ${line.tick}</span></li>`).join("");
+  const journey = land.journey?.status === "traveling"
+    ? `<p>Walking toward ${esc(placeById(land.journey.placeId)?.name ?? land.journey.placeId)}. ${land.journey.ticksDone} of ${land.journey.ticksTotal} ticks.</p>`
+    : `<p class="muted">${esc(placeById(land.placeId)?.name ?? "The village")}. Energy ${land.energy}.</p>`;
+  return `<section>
+    ${journey}
+    <h3>Places visited</h3>
+    ${visits ? `<ul>${visits}</ul>` : `<p class="empty">No places visited yet.</p>`}
+    <h3>Journey log</h3>
+    ${log ? `<ul>${log}</ul>` : `<p class="empty">No journeys yet.</p>`}
+  </section>`;
+}
+
 export function overviewMarkup(state: ClientState, data: OverviewData | null, ui: OverviewUi, error: string): string {
   const body =
     ui.tab === "now"
@@ -399,7 +423,9 @@ export function overviewMarkup(state: ClientState, data: OverviewData | null, ui
           ? makingTab(state, data, ui)
           : ui.tab === "blueprints"
             ? blueprintTab(state, data, ui)
-            : statsTab(data, error);
+            : ui.tab === "places"
+              ? placesTab(state)
+              : statsTab(data, error);
   return `${tabs(ui)}<div class="overview-body">${body}</div>`;
 }
 

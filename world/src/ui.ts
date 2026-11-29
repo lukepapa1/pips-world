@@ -947,7 +947,7 @@ export function createUI(
   overviewBody.addEventListener("click", (event) => {
     const control = (event.target as HTMLElement).closest<HTMLElement>("[data-overview-tab], [data-overview-page], [data-blueprint], [data-making], [data-rollback], [data-open-creation]");
     if (!control) return;
-    if (control.dataset.overviewTab === "now" || control.dataset.overviewTab === "mind" || control.dataset.overviewTab === "making" || control.dataset.overviewTab === "blueprints" || control.dataset.overviewTab === "stats") {
+    if (control.dataset.overviewTab === "now" || control.dataset.overviewTab === "mind" || control.dataset.overviewTab === "making" || control.dataset.overviewTab === "blueprints" || control.dataset.overviewTab === "stats" || control.dataset.overviewTab === "places") {
       overviewUi.tab = control.dataset.overviewTab as OverviewTab;
       overviewUi.page = 0;
       overviewUi.blueprint = "";
