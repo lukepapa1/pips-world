@@ -442,6 +442,7 @@ export type DigestSections = {
   learnt: DigestItem[];
   made: DigestItem[];
   wants: DigestItem[];
+  reflection?: string;
 };
 
 export type DigestRow = {
@@ -468,7 +469,8 @@ export function isDigestRow(value: unknown): value is DigestRow {
   if (typeof row.headline !== "string" || typeof row.createdAt !== "string") return false;
   if (!(row.readAt === null || typeof row.readAt === "string")) return false;
   if (!row.sections || typeof row.sections !== "object") return false;
-  const sections = row.sections as Partial<DigestSections>;
+  const sections = row.sections as Partial<DigestSections> & { reflection?: unknown };
+  if (sections.reflection !== undefined && typeof sections.reflection !== "string") return false;
   return DIGEST_SECTIONS.every(
     (key) => Array.isArray(sections[key]) && sections[key].every(isDigestItem),
   );
@@ -512,6 +514,7 @@ export type ServerMessage =
   | { type: "plots"; plots: PlotRecord[] }
   | { type: "land"; land: LandView }
   | { type: "requests"; requests: RequestRow[] }
+  | { type: "memory_reverted"; file: "identity" | "interests"; version: number }
   | { type: "error"; message: string };
 
 export type ClientMessage =
@@ -534,7 +537,8 @@ export type ClientMessage =
   | { type: "unpublish_creation"; id: string }
   | { type: "set_creations_public"; enabled: boolean }
   | { type: "set_storage_budget"; megabytes: number }
-  | { type: "set_creation_max"; megabytes: number };
+  | { type: "set_creation_max"; megabytes: number }
+  | { type: "revert_memory"; file: "identity" | "interests"; version: number };
 
 const EVENT_KINDS = new Set([
   "move",

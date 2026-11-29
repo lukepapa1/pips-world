@@ -164,7 +164,7 @@ function requestMarkup(requests: RequestRow[]): string {
     .join("");
 }
 
-const DIGEST_LABELS: Array<[keyof DigestSections, string]> = [
+const DIGEST_LABELS: Array<["built" | "learnt" | "made" | "wants", string]> = [
   ["built", "Built"],
   ["learnt", "Learnt"],
   ["made", "Made"],
@@ -183,7 +183,13 @@ function safeHref(url: string | null): string | null {
 }
 
 function digestMarkup(digest: DigestRow): string {
-  return DIGEST_LABELS.map(([key, label]) => {
+  const reflection = digest.sections.reflection?.trim();
+  const week = reflection
+    ? `<details open><summary>This week</summary><p>${esc(reflection)}</p></details>`
+    : "";
+  return (
+    week +
+    DIGEST_LABELS.map(([key, label]) => {
     const items = digest.sections[key];
     const body =
       items.length === 0
@@ -196,7 +202,8 @@ function digestMarkup(digest: DigestRow): string {
             })
             .join("")}</ul>`;
     return `<details${items.length ? " open" : ""}><summary>${label}</summary>${body}</details>`;
-  }).join("");
+  }).join("")
+  );
 }
 
 function feedMarkup(state: ClientState): string {
@@ -953,8 +960,28 @@ export function createUI(
   });
   openOverviewButton.addEventListener("click", () => ui.openOverview());
   overviewBody.addEventListener("click", (event) => {
-    const control = (event.target as HTMLElement).closest<HTMLElement>("[data-overview-tab], [data-overview-page], [data-blueprint], [data-making], [data-rollback], [data-open-creation]");
+    const control = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-overview-tab], [data-overview-page], [data-blueprint], [data-making], [data-rollback], [data-open-creation], [data-memory-read], [data-memory-revert]",
+    );
     if (!control) return;
+    if (control.dataset.memoryRead || control.dataset.memoryRevert) {
+      const file = control.dataset.memoryFile === "interests" ? "interests" : "identity";
+      const version = Number(control.dataset.memoryVersion);
+      if (!Number.isInteger(version)) return;
+      if (control.dataset.memoryRead) {
+        const key = `${file}:${version}`;
+        overviewUi.detail = overviewUi.detail === key ? "" : key;
+        overviewUi.tab = "mind";
+        overviewSig = "";
+        renderOverview();
+        return;
+      }
+      overviewUi.detail = "";
+      overviewSig = "";
+      if (!send({ type: "revert_memory", file, version })) showToast("Not connected.");
+      else showToast(`Restoring ${file} version ${version}.`);
+      return;
+    }
     if (control.dataset.overviewTab === "now" || control.dataset.overviewTab === "mind" || control.dataset.overviewTab === "making" || control.dataset.overviewTab === "blueprints" || control.dataset.overviewTab === "stats" || control.dataset.overviewTab === "places") {
       overviewUi.tab = control.dataset.overviewTab as OverviewTab;
       overviewUi.page = 0;
@@ -1290,6 +1317,10 @@ export function createUI(
     const detail = (event as CustomEvent<string>).detail;
     if (detail) showToast(detail);
     ui.sync(getState());
+  });
+  window.addEventListener("pips-memory", () => {
+    overviewSig = "";
+    loadOverview();
   });
 
   return ui;

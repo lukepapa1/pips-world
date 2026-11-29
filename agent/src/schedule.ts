@@ -99,7 +99,7 @@ export function startScheduler(): void {
   running = true;
   const config = readClockConfig();
   console.log(
-    `Agent loop on. Tick ${cronExpression()} in ${config.zone}. Day starts ${config.dayStartHour}:00. Digest ${config.digestHour}:00. Weekly reflection Sunday ${config.digestHour}:00.`,
+    `Agent loop on. Tick ${cronExpression()} in ${config.zone}. Day starts ${config.dayStartHour}:00. Digest ${config.digestHour}:00. Weekly reflection Sunday ${config.digestHour}:00 rewrites identity and interests, and compresses diary older than 14 days.`,
   );
   if (!process.env.LLM_BASE_URL || !process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
     console.warn("LLM_BASE_URL, LLM_API_KEY and LLM_MODEL must be set before a tick can run.");

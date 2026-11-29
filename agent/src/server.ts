@@ -33,8 +33,10 @@ import {
   markAllDiaryRead,
   markDigestRead,
   maxTick,
+  rememberIdentity,
   setPausedFlag,
 } from "./db.js";
+import { readMemory, revertMemory } from "./memory.js";
 import { dayFromTick } from "@pips/shared";
 import { chatEnabled, chatHistory, replyToChat } from "./chat.js";
 import { demoMode } from "./env.js";
@@ -125,6 +127,7 @@ function parseClientMessage(raw: string): ClientMessage | null {
     enabled?: unknown;
     megabytes?: unknown;
     note?: unknown;
+    file?: unknown;
   };
   if (message.type === "hide_diary" && typeof message.id === "string" && message.id.trim()) {
     return { type: "hide_diary", id: message.id };
@@ -141,6 +144,14 @@ function parseClientMessage(raw: string): ClientMessage | null {
   }
   if (message.type === "set_blueprint_approval" && typeof message.required === "boolean") {
     return { type: "set_blueprint_approval", required: message.required };
+  }
+  if (
+    message.type === "revert_memory" &&
+    (message.file === "identity" || message.file === "interests") &&
+    typeof message.version === "number" &&
+    Number.isInteger(message.version)
+  ) {
+    return { type: "revert_memory", file: message.file, version: message.version };
   }
   if (
     (message.type === "rollback_blueprint" || message.type === "approve_blueprint") &&
@@ -666,6 +677,18 @@ export function startServer(): http.Server {
         if (!outcome.result.endsWith("is closed.")) {
           socket.send(JSON.stringify({ type: "error", message: outcome.result }));
         }
+        return;
+      }
+      if (message.type === "revert_memory") {
+        const file = message.file === "interests" ? "interests.md" : "identity.md";
+        const before = readMemory(file);
+        const body = revertMemory(file, message.version);
+        if (!body) {
+          socket.send(JSON.stringify({ type: "error", message: "That version is not on file." }));
+          return;
+        }
+        if (file === "identity.md") rememberIdentity(before, body);
+        broadcast({ type: "memory_reverted", file: message.file, version: message.version });
         return;
       }
       if (message.type === "rollback_blueprint" || message.type === "approve_blueprint") {

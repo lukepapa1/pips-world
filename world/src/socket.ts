@@ -170,6 +170,10 @@ export function connect(): void {
       setBrowsing(message.domain);
       return;
     }
+    if (message.type === "memory_reverted") {
+      window.dispatchEvent(new CustomEvent("pips-memory"));
+      return;
+    }
     if (message.type === "error") {
       window.dispatchEvent(new CustomEvent("pips-error", { detail: message.message }));
     }

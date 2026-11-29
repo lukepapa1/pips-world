@@ -554,13 +554,23 @@ export function hideDiary(id: string): boolean {
   return result.changes > 0;
 }
 
-export function recentDiary(limit: number): DiaryRow[] {
-  const rows = db
-    .prepare(
-      `SELECT id, day, tick, body, created_at, read_at FROM diary
-       ORDER BY tick DESC, rowid DESC LIMIT ?`,
-    )
-    .all(limit) as Array<{
+export function recentDiary(limit: number, sinceIso?: string): DiaryRow[] {
+  const rows = (
+    sinceIso
+      ? db
+          .prepare(
+            `SELECT id, day, tick, body, created_at, read_at FROM diary
+             WHERE created_at >= ?
+             ORDER BY tick DESC, rowid DESC LIMIT ?`,
+          )
+          .all(sinceIso, limit)
+      : db
+          .prepare(
+            `SELECT id, day, tick, body, created_at, read_at FROM diary
+             ORDER BY tick DESC, rowid DESC LIMIT ?`,
+          )
+          .all(limit)
+  ) as Array<{
     id: string;
     day: number;
     tick: number;
@@ -2274,6 +2284,40 @@ export function diaryBetween(startIso: string, endIso: string): { tick: number; 
   return db
     .prepare(`SELECT tick, body FROM diary WHERE created_at >= ? AND created_at < ? ORDER BY created_at`)
     .all(startIso, endIso) as { tick: number; body: string }[];
+}
+
+export function diaryBefore(iso: string): { id: string; body: string; createdAt: string }[] {
+  return db
+    .prepare(
+      `SELECT id, body, created_at AS createdAt FROM diary
+       WHERE created_at < ? AND hidden = 0
+       ORDER BY created_at ASC`,
+    )
+    .all(iso) as { id: string; body: string; createdAt: string }[];
+}
+
+export function journalBetween(startIso: string, endIso: string): JournalRow[] {
+  const rows = db
+    .prepare(
+      `SELECT id, day, body, created_at FROM journal
+       WHERE created_at >= ? AND created_at < ?
+       ORDER BY created_at ASC`,
+    )
+    .all(startIso, endIso) as Array<{ id: string; day: number; body: string; created_at: string }>;
+  return rows.map((row) => ({
+    id: row.id,
+    day: row.day,
+    body: row.body,
+    createdAt: row.created_at,
+  }));
+}
+
+export function setDigestReflection(day: number, reflection: string): DigestRow | null {
+  const existing = digestForDay(day);
+  if (!existing) return null;
+  const sections = { ...existing.sections, reflection };
+  db.prepare(`UPDATE digests SET sections = ?, read_at = NULL WHERE day = ?`).run(JSON.stringify(sections), day);
+  return digestForDay(day);
 }
 
 export type CreationRow = {

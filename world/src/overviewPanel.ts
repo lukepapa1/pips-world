@@ -22,7 +22,8 @@ export type OverviewData = {
       creationIds: string[];
       fromFile: boolean;
     }[];
-    identity: { body: string; versions: { version: number; createdAt: string; excerpt: string }[] };
+    identity: { body: string; versions: MemoryVersionView[] };
+    interestVersions?: MemoryVersionView[];
     reading: { domain: string; topic: string; at: string }[];
   };
   making: { projects: { title: string; body: string }[] };
@@ -50,6 +51,14 @@ export type OverviewData = {
       spendUsd: number;
     } | null;
   };
+};
+
+type MemoryVersionView = {
+  version: number;
+  createdAt: string;
+  excerpt: string;
+  body?: string;
+  current?: boolean;
 };
 
 export type OverviewUi = {
@@ -189,7 +198,34 @@ function nowTab(state: ClientState, data: OverviewData | null): string {
   </section>`;
 }
 
-function mindTab(data: OverviewData | null, error: string): string {
+function memoryHistory(title: string, file: "identity" | "interests", versions: MemoryVersionView[], openKey: string): string {
+  if (versions.length === 0) return `<h3>${title}</h3><p class="empty">No earlier versions yet.</p>`;
+  const items = versions
+    .map((version) => {
+      const key = `${file}:${version.version}`;
+      const open = openKey === key;
+      const when = version.createdAt
+        ? `<time>${esc(version.createdAt.slice(0, 16).replace("T", " "))}</time>`
+        : "";
+      const current = version.current ? `<span class="muted">Current</span>` : "";
+      const revert = version.current
+        ? ""
+        : `<button type="button" data-memory-revert="1" data-memory-file="${file}" data-memory-version="${version.version}">Revert</button>`;
+      return `<li>
+        <strong>Version ${version.version}</strong> ${when} ${current}
+        <p>${esc(version.excerpt || "Empty.")}</p>
+        <div class="row-actions">
+          <button type="button" class="ghost" data-memory-read="1" data-memory-file="${file}" data-memory-version="${version.version}">${open ? "Hide" : "Read"}</button>
+          ${revert}
+        </div>
+        ${open ? `<article class="overview-detail"><p>${esc(version.body || version.excerpt || "Empty.")}</p></article>` : ""}
+      </li>`;
+    })
+    .join("");
+  return `<h3>${title}</h3><ol class="versions">${items}</ol>`;
+}
+
+function mindTab(data: OverviewData | null, error: string, ui: OverviewUi): string {
   if (!data) return `<p class="empty">${esc(error || "Loading his notes…")}</p>`;
   const cards = data.mind.interests
     .map((card) => {
@@ -210,23 +246,18 @@ function mindTab(data: OverviewData | null, error: string): string {
       </article>`;
     })
     .join("");
-  const versions = data.mind.identity.versions
-    .map(
-      (version) =>
-        `<li><strong>Version ${version.version}</strong> ${version.createdAt ? `<time>${esc(version.createdAt.slice(0, 16).replace("T", " "))}</time>` : ""}<p>${esc(version.excerpt || "Empty.")}</p></li>`,
-    )
-    .join("");
   const reading = data.mind.reading
     .map((item) => `<li><strong>${esc(item.domain || "page")}</strong> ${esc(line(item.topic, 120))}</li>`)
     .join("");
   return `<section>
     <h3>Interests</h3>
     ${cards || (data.mind.interestFile ? `<article class="interest-card"><p>${esc(data.mind.interestFile)}</p></article>` : `<p class="empty">No interests written yet.</p>`)}
+    ${memoryHistory("Interest file versions", "interests", data.mind.interestVersions ?? [], ui.detail)}
     <article class="overview-card identity-card">
       <h3>Identity</h3>
       <p>${esc(data.mind.identity.body || "identity.md is empty.")}</p>
-      ${versions ? `<ol class="versions">${versions}</ol>` : ""}
     </article>
+    ${memoryHistory("Identity versions", "identity", data.mind.identity.versions, ui.detail)}
     <h3>What he’s been reading</h3>
     <p class="muted">Domains and topics from the last 7 days.</p>
     ${reading ? `<ul class="reading">${reading}</ul>` : `<p class="empty">Nothing browsed in the last 7 days.</p>`}
@@ -419,7 +450,7 @@ export function overviewMarkup(state: ClientState, data: OverviewData | null, ui
     ui.tab === "now"
       ? nowTab(state, data)
       : ui.tab === "mind"
-        ? mindTab(data, error)
+        ? mindTab(data, error, ui)
         : ui.tab === "making"
           ? makingTab(state, data, ui)
           : ui.tab === "blueprints"

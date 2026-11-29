@@ -20,6 +20,7 @@ import { broadcast } from "./hub.js";
 import { BusyError, CapError, LlmError, RateLimitError, speak, type Meter } from "./llm.js";
 import { currentWorldState } from "./season.js";
 import { memorySnapshot } from "./tools.js";
+import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentTick } from "./tickState.js";
 import { callsLeft, chatCap, chatsLeft, noteCall, noteChat, noteTokens, tokensLeft } from "./usage.js";
 
@@ -80,10 +81,16 @@ function sessionIdOf(value: unknown): string {
 function records(): string {
   const place = lastMoveTarget();
   const where = place ? BUILDING_NAMES[place] : "somewhere in the village";
+  const cutoff = contextCutoffIso();
   const latest = recentDiary(1)[0];
+  const recentLatest = latest && latest.createdAt >= cutoff ? latest : null;
   const journal = latestJournal();
   const paused = isPaused() ? "The day is paused, so you are staying put." : "You are between hours.";
-  const doing = latest ? `Your latest diary note: ${latest.body}` : "You have no diary note yet.";
+  const doing = recentLatest
+    ? `Your latest diary note: ${recentLatest.body}`
+    : latest
+      ? "Your latest diary note is older than two weeks. The weekly summaries carry it."
+      : "You have no diary note yet.";
   return [
     `Where you are: ${where}. ${paused}`,
     doing,
@@ -101,9 +108,12 @@ function records(): string {
     journal ? `Day ${journal.day}: ${journal.body}` : "None yet.",
     "",
     "Recent diary, oldest first:",
-    recentDiary(8)
+    recentDiary(8, cutoff)
       .map((entry) => entry.body)
       .join("\n\n") || "None yet.",
+    "",
+    "Earlier weeks, one paragraph each:",
+    earlierWeeksContext() || "None yet.",
     "",
     `World season: ${currentWorldState().season}.`,
   ].join("\n");

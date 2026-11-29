@@ -9,7 +9,7 @@ import {
   toolFailureCount,
 } from "./db.js";
 import { interestCards } from "./interests.js";
-import { readMemory } from "./memory.js";
+import { ensureCurrentVersion, listMemoryVersions, materialiseIdentityHistory, readMemory } from "./memory.js";
 
 export type OverviewTab = "now" | "mind" | "making" | "blueprints" | "stats";
 
@@ -66,6 +66,22 @@ function projectCards(text: string): { title: string; body: string }[] {
     });
 }
 
+function memoryVersions(file: "identity.md" | "interests.md", live: string) {
+  if (file === "identity.md") materialiseIdentityHistory(listIdentityVersions());
+  ensureCurrentVersion(file);
+  const trimmed = live.trim();
+  return listMemoryVersions(file)
+    .slice(-12)
+    .reverse()
+    .map((row) => ({
+      version: row.version,
+      createdAt: row.createdAt,
+      excerpt: row.body.trim().slice(0, 280),
+      body: row.body.trim().slice(0, 4000),
+      current: row.body.trim() === trimmed,
+    }));
+}
+
 function diaryNotes(): { name: string; version: number; body: string }[] {
   const events = listEvents();
   const out: { name: string; version: number; body: string }[] = [];
@@ -89,13 +105,7 @@ export function overviewPayload(revealPrivate: boolean) {
   const ticks = Math.max(1, usageSnapshot().ticks);
   const interestFile = readMemory("interests.md");
   const identityBody = readMemory("identity.md");
-  const versions = listIdentityVersions()
-    .slice(0, 12)
-    .map((row) => ({
-      version: row.version,
-      createdAt: row.createdAt,
-      excerpt: row.body.trim().slice(0, 280),
-    }));
+  const versions = memoryVersions("identity.md", identityBody);
   return {
     publicOverview: publicOverviewEnabled(),
     now: {
@@ -110,13 +120,9 @@ export function overviewPayload(revealPrivate: boolean) {
       interestFile: interestFile.trim().slice(0, 4000),
       identity: {
         body: identityBody.trim().slice(0, 4000),
-        versions:
-          versions.length > 0
-            ? versions
-            : identityBody.trim()
-              ? [{ version: 1, createdAt: "", excerpt: identityBody.trim().slice(0, 280) }]
-              : [],
+        versions,
       },
+      interestVersions: memoryVersions("interests.md", interestFile),
       reading: readingList(),
     },
     making: {

@@ -51,6 +51,7 @@ import { growthContext } from "./growth.js";
 import { creationContext } from "./creations.js";
 import { callsLeft, caps, noteCall, noteTick, noteTokens, tokensLeft, tokensToday, usageSnapshot, usageSummaryLine } from "./usage.js";
 import { clipDiary, joinSections } from "./tickContext.js";
+import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentDecision } from "./growth.js";
 import { currentModel } from "./llm.js";
 
@@ -194,7 +195,7 @@ export function toolFixNotice(): string {
 
 function hourContext(tick: number, morning: boolean, tokenBudget: number, delivered: string[]): string {
   const journal = latestJournal();
-  const diary = recentDiary(8);
+  const diary = recentDiary(8, contextCutoffIso());
   const ledger = recentTickSummaries(6);
   const notice = toolFixNotice();
   const answers = takeAnswers(tick);
@@ -224,6 +225,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
       { title: "Latest journal:", body: journal ? journal.body.slice(0, 500) : "" },
       { title: "Today so far:", body: ledger.map((line) => `- ${line}`).join("\n") },
       { title: "Last diary entries:", body: clipDiary(diary.map((entry) => entry.body), 8) },
+      { title: "Earlier weeks, one paragraph each:", body: earlierWeeksContext() },
       { title: "", body: growthContext(morning) },
       { title: "", body: creationContext() },
       {
@@ -349,7 +351,7 @@ async function runModelLoop(
 }
 
 async function endOfDay(date: string, tick: number, flags: ToolFlags, kinds: string[], spend: Meter): Promise<void> {
-  const entries = recentDiary(80)
+  const entries = recentDiary(80, contextCutoffIso())
     .filter((entry) => ownerDate(new Date(entry.createdAt)) === date)
     .map((entry) => entry.body)
     .join("\n\n");
