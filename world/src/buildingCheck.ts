@@ -171,18 +171,20 @@ function audit(): void {
   }
 }
 
-function pretty(name: string, mode: "out" | "in" | "night", yaw = 1, elev = 1): void {
+function pretty(name: string, mode: "out" | "in" | "night" | "night-in", yaw = 1, elev = 1): void {
   const item = cases.find((entry) => entry.name === name);
   const mesh = meshes.get(name);
   if (!item || !mesh) return;
+  const night = mode === "night" || mode === "night-in";
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setClearColor(mode === "night" ? 0x1c2838 : 0xb7d4ea, 1);
-  groundMat.color.set(mode === "night" ? "#3d5344" : "#8fbf6a");
+  renderer.setClearColor(night ? 0x1c2838 : 0xb7d4ea, 1);
+  groundMat.color.set(night ? "#3d5344" : "#8fbf6a");
   showOnly(name);
-  setWindowsGlow(mesh, mode === "night" ? 1 : 0);
-  sun.intensity = mode === "night" ? 0.18 : 1.15;
-  if (mode === "in") {
+  setWindowsGlow(mesh, night ? 1 : 0);
+  sun.intensity = night ? 0.18 : 1.15;
+  sun.color.set(night ? "#9bb4d4" : "#fff6ea");
+  if (mode === "in" || mode === "night-in") {
     const spot = placeInside(item.spec, yaw % 4);
     setCutaway(mesh, true, spot);
   } else {

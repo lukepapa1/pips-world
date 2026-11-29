@@ -9,6 +9,7 @@ import {
   type DoorSide,
 } from "@pips/shared";
 import { activitySlot, doorPad } from "@pips/shared";
+import { applyInteriorGlow, dressInterior, slotProp } from "./interior";
 
 export type SlotVisual = {
   slot: string;
@@ -468,11 +469,10 @@ function addPorch(front: THREE.Object3D, spec: BuildingBody, measures: BuildingM
   addBox(front, porch.width + 0.18, 0.08, roofD, roofMat, 0, postH, roofZ, "porch-roof");
 }
 
-function addInterior(interior: THREE.Object3D, spec: BuildingBody, measures: BuildingMeasures): void {
+function addInterior(interior: THREE.Group, spec: BuildingBody, measures: BuildingMeasures): void {
   const { width, depth, wallHeight, thickness, floors } = measures;
-  const floorMat = mat("#c4a574", { roughness: 1 });
+  const kind = dressInterior(interior, spec, measures);
   const beamMat = mat("#6b4630");
-  addBox(interior, width - thickness, 0.1, depth - thickness, floorMat, 0, 0.07, 0, "floor");
   const innerW = width - thickness * 2 + 0.04;
   const beamCount = floors === 2 ? 4 : 3;
   for (let i = 0; i < beamCount; i += 1) {
@@ -482,9 +482,10 @@ function addInterior(interior: THREE.Object3D, spec: BuildingBody, measures: Bui
   }
   if (floors === 2) {
     const loftD = depth * 0.42;
-    addBox(interior, width - thickness * 2 + 0.04, 0.08, loftD, floorMat, 0, wallHeight * 0.5, -(depth - loftD) / 2 + thickness * 0.2, "loft");
+    addBox(interior, width - thickness * 2 + 0.04, 0.08, loftD, mat("#c4a574", { roughness: 1 }), 0, wallHeight * 0.5, -(depth - loftD) / 2 + thickness * 0.2, "loft");
+    addBox(interior, width - thickness * 2, 0.06, 0.04, beamMat, 0, wallHeight * 0.5 + 0.2, -(depth - loftD) + thickness);
   }
-  for (const item of spec.interior) addSlot(interior, item);
+  for (const item of spec.interior) addSlot(interior, item, kind);
 }
 
 function activityOf(spec: BuildingBody): THREE.Vector3 {
@@ -618,42 +619,14 @@ export function makeBuildingMesh(spec: BuildingBody, options: { cutaway?: boolea
   return group;
 }
 
-function addSlot(parent: THREE.Object3D, item: BuildingSlot): void {
+function addSlot(parent: THREE.Object3D, item: BuildingSlot, kind: Parameters<typeof slotProp>[2]): void {
   const host = new THREE.Group();
   host.name = `slot-${item.id}`;
   host.position.set(item.position[0], item.position[1], item.position[2]);
   host.userData.slotId = item.id;
   host.userData.kind = item.kind;
-  const wood = mat("#6b4630");
-  const [w, h, d] = item.size;
-  if (item.kind === "wall_frame") {
-    addBox(host, w, h, 0.05, wood, 0, 0, 0);
-    addBox(host, w - 0.08, h - 0.08, 0.02, mat("#f6f0e4"), 0, 0, 0.03, "canvas");
-  } else if (item.kind === "plinth") {
-    addBox(host, w, h, d, mat("#e7e0d4"), 0, h / 2, 0);
-    addBox(host, w * 0.55, 0.04, d * 0.55, mat("#f7f4ee"), 0, h + 0.02, 0, "canvas");
-  } else if (item.kind === "bookcase" || item.kind === "shelf") {
-    addBox(host, w, h, d, wood, 0, h / 2, 0);
-    addBox(host, w * 0.9, 0.04, d * 0.8, mat("#f4efe4"), 0, h * 0.7, d * 0.05, "canvas");
-  } else if (item.kind === "easel") {
-    addBox(host, 0.08, h, 0.08, wood, -w / 3, h / 2, 0);
-    addBox(host, 0.08, h, 0.08, wood, w / 3, h / 2, 0);
-    addBox(host, w, h * 0.7, 0.04, mat("#f4efe4"), 0, h * 0.55, 0.05, "canvas");
-  } else if (item.kind === "screen") {
-    addBox(host, w, 0.08, d, wood, 0, 0.2, 0);
-    addBox(host, w, h * 0.62, 0.06, mat("#243044"), 0, h * 0.55, 0);
-    addBox(host, w * 0.82, h * 0.42, 0.02, mat("#d7ecff"), 0, h * 0.58, 0.04, "canvas");
-  } else if (item.kind === "bed") {
-    addBox(host, w, 0.18, d, wood, 0, 0.16, 0);
-    addBox(host, w * 0.92, 0.12, d * 0.72, mat("#f7f3ea"), 0, 0.3, 0.04, "canvas");
-    addBox(host, w * 0.9, 0.22, 0.12, mat("#f4efe4"), 0, 0.38, -d / 2 + 0.1);
-  } else {
-    addBox(host, w, 0.08, d, wood, 0, h, 0, "canvas");
-    addBox(host, 0.07, h, 0.07, wood, -w / 2 + 0.05, h / 2, -d / 2 + 0.05);
-    addBox(host, 0.07, h, 0.07, wood, w / 2 - 0.05, h / 2, -d / 2 + 0.05);
-    addBox(host, 0.07, h, 0.07, wood, -w / 2 + 0.05, h / 2, d / 2 - 0.05);
-    addBox(host, 0.07, h, 0.07, wood, w / 2 - 0.05, h / 2, d / 2 - 0.05);
-  }
+  host.userData.keep = true;
+  slotProp(host, item, kind);
   parent.add(host);
 }
 
@@ -759,6 +732,7 @@ export function setWindowsGlow(root: THREE.Object3D, amount: number): void {
     material.emissive.set("#ffb15a");
     material.emissiveIntensity = 0.15 + amount * 2.4;
   });
+  applyInteriorGlow(root, amount);
 }
 
 export function setOccupant(building: THREE.Object3D, present: boolean): void {

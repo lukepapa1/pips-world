@@ -29,6 +29,7 @@ import {
 import { layBlueprintCopies, makeBlueprintMesh } from "./blueprintMesh";
 import { syncGallery, syncStudio, updateStudioFx } from "./studio";
 import { fillSlots, makeBuildingMesh, setCutaway, setOccupant, setWindowsGlow, type SlotVisual } from "./buildingMesh";
+import { applyInteriorLife, type InteriorLife } from "./interior";
 import { makePiece } from "./pieces";
 import type { Quality } from "./quality";
 
@@ -270,7 +271,7 @@ export type Village = {
   setSeason(weights: Record<Season, number>): void;
   setQuality(quality: Quality): void;
   syncObjects(objects: WorldObject[], blueprints?: BlueprintRecord[], paths?: PathRecord[]): void;
-  syncCreations(items: CreationView[], notes?: string[], displays?: { creationId: string; building: string; slot: string }[]): void;
+  syncCreations(items: CreationView[], notes?: string[], displays?: { creationId: string; building: string; slot: string }[], life?: Pick<InteriorLife, "plan" | "requests" | "season">): void;
   dressLabels(camera: THREE.Camera): void;
   setFocus(id: BuildingId | null): void;
   route(from: BuildingId | null, to: BuildingId): THREE.Vector3[];
@@ -1019,7 +1020,7 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
       }
     },
     syncObjects,
-    syncCreations(items: CreationView[], notes: string[] = [], displays: { creationId: string; building: string; slot: string }[] = []) {
+    syncCreations(items: CreationView[], notes: string[] = [], displays: { creationId: string; building: string; slot: string }[] = [], life?: Pick<InteriorLife, "plan" | "requests" | "season">) {
       const taken = new Set(displays.map((row) => row.creationId));
       const hosts: { name: string; shell: THREE.Object3D }[] = [];
       for (const id of Object.keys(buildings) as BuildingId[]) {
@@ -1056,6 +1057,12 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
           if (book && notes[0]) visuals.push({ slot: book.id, label: notes[0], colour: "#8d5a34" });
         }
         fillSlots(host.shell, visuals);
+        applyInteriorLife(host.shell, {
+          notes,
+          plan: life?.plan ?? "",
+          requests: life?.requests ?? [],
+          season: life?.season ?? "summer",
+        });
       }
       placeShows();
       syncStudio(studioPorch, studioDrafts(items));

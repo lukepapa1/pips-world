@@ -635,7 +635,14 @@ export function mountScene(
       pip.setPaused(state.paused);
       village.setBrowsing(state.browsing !== null);
       village.syncObjects(state.objects, state.blueprints, state.paths);
-      village.syncCreations(state.creations?.items ?? [], state.growth?.topicsThisWeek ?? [], state.displays);
+      const season = state.world?.season;
+      const roomSeason = season === "spring" || season === "summer" || season === "autumn" || season === "winter" ? season : "summer";
+      const plan = state.growth?.plans.find((item) => item.ticksDone < item.plannedTicks) ?? state.growth?.plans[0];
+      village.syncCreations(state.creations?.items ?? [], state.growth?.topicsThisWeek ?? [], state.displays, {
+        plan: plan?.topic ?? "",
+        requests: state.requests.map((request) => ({ title: request.title, waiting: request.status === "waiting" })),
+        season: roomSeason,
+      });
       plots.sync(state.plots);
       if (state.world) atmosphere.setWorld(state.world);
       if (!primedFinished) {
