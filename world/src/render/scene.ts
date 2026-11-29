@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { MOUSE, TOUCH } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { fromTemplate, type BuildingId } from "@pips/shared";
-import { makeBuildingMesh, setWindowsGlow } from "./buildingMesh";
+import { clampToUnlockedLand, fromTemplate, type BuildingId } from "@pips/shared";
+import { makeBuildingMesh, setCutaway, setWindowsGlow } from "./buildingMesh";
 import type { ClientState } from "../state";
+import { getState } from "../state";
 import { pendingRequestCount, unreadDiaryCount } from "../state";
 import { createAtmosphere } from "./atmosphere";
 import { createLife } from "./life";
@@ -115,6 +116,11 @@ export function mountScene(
   let downY = 0;
   let moved = false;
   let tracking = false;
+  let pointers = 0;
+  const tapCam = new THREE.Vector3();
+  const tapTarget = new THREE.Vector3();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const groundHit = new THREE.Vector3();
 
   function frameCamera(aspect: number): void {
     if (aspect < 0.75) {
@@ -191,10 +197,17 @@ export function mountScene(
   }
 
   const onDown = (event: PointerEvent) => {
+    pointers += 1;
+    if (pointers > 1) {
+      moved = true;
+      return;
+    }
     tracking = true;
     moved = false;
     downX = event.clientX;
     downY = event.clientY;
+    tapCam.copy(camera.position);
+    tapTarget.copy(controls.target);
   };
   const onMove = (event: PointerEvent) => {
     if (tracking && Math.hypot(event.clientX - downX, event.clientY - downY) > 8) moved = true;
@@ -202,19 +215,37 @@ export function mountScene(
     renderer.domElement.style.cursor = hitAction(event) ? "pointer" : "";
   };
   const onUp = (event: PointerEvent) => {
+    pointers = Math.max(0, pointers - 1);
+    if (pointers > 0) return;
     if (!tracking) return;
     tracking = false;
-    if (moved) return;
+    if (!moved) {
+      camera.position.copy(tapCam);
+      controls.target.copy(tapTarget);
+      controls.update();
+    } else {
+      return;
+    }
     const action = hitAction(event);
+    if (action && typeof action === "object" && action.kind === "creation") {
+      onAction(action);
+      return;
+    }
     if (action && typeof action === "object" && action.kind === "enter") {
       enterBuilding(action.id);
       return;
     }
-    if (entered && !action) {
+    if (entered) {
       leaveBuilding();
       return;
     }
-    if (action) onAction(action);
+    if (!action) {
+      setPointer(event);
+      raycaster.setFromCamera(pointer, camera);
+      if (raycaster.ray.intersectPlane(groundPlane, groundHit)) glideToGround(groundHit.clone());
+      return;
+    }
+    onAction(action);
   };
   const onContext = (event: Event) => event.preventDefault();
 
@@ -238,17 +269,79 @@ export function mountScene(
   let primedFinished = false;
 
   const leaveButton = document.getElementById("leave-building");
+  const findButton = document.getElementById("find-pip");
   let entered: string | null = null;
-  let enterAmount = 0;
   const savedCam = new THREE.Vector3();
   const savedTarget = new THREE.Vector3();
   let savedMin = 3.5;
   let savedMax = 28;
+  let savedNear = camera.near;
+  let savedFov = camera.fov;
+  let savedPolarMin = controls.minPolarAngle;
+  let savedPolarMax = controls.maxPolarAngle;
   let doorFade = 0;
   let doorWatch: BuildingId | null = null;
-  const glideCam = new THREE.Vector3();
-  const glideTarget = new THREE.Vector3();
-  let gliding = false;
+  type Glide = {
+    fromCam: THREE.Vector3;
+    toCam: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    start: number;
+    duration: number;
+    then?: () => void;
+  };
+  let glide: Glide | null = null;
+  let glideHold = false;
+
+  function motionMs(ms: number): number {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
+  }
+
+  function startGlide(cam: THREE.Vector3, target: THREE.Vector3, ms: number, then?: () => void): void {
+    const duration = motionMs(ms);
+    if (duration <= 0) {
+      glide = null;
+      controls.enabled = true;
+      camera.position.copy(cam);
+      controls.target.copy(target);
+      controls.update();
+      then?.();
+      return;
+    }
+    glideHold = false;
+    glide = {
+      fromCam: camera.position.clone(),
+      toCam: cam.clone(),
+      fromTarget: controls.target.clone(),
+      toTarget: target.clone(),
+      start: performance.now(),
+      duration,
+      then,
+    };
+    controls.enabled = false;
+  }
+
+  function stepGlide(): void {
+    if (!glide || glideHold) return;
+    const t = Math.min(1, (performance.now() - glide.start) / glide.duration);
+    const eased = 1 - (1 - t) ** 3;
+    camera.position.lerpVectors(glide.fromCam, glide.toCam, eased);
+    controls.target.lerpVectors(glide.fromTarget, glide.toTarget, eased);
+    controls.update();
+    if (t < 1) return;
+    const done = glide.then;
+    glide = null;
+    controls.enabled = true;
+    done?.();
+  }
+
+  function glideToGround(point: THREE.Vector3): void {
+    const clamped = clampToUnlockedLand(point.x, point.z, getState().plots);
+    const target = new THREE.Vector3(clamped.x, 0.4, clamped.z);
+    const offset = camera.position.clone().sub(controls.target);
+    if (offset.length() < 2) offset.set(8, 10, 10);
+    startGlide(target.clone().add(offset), target, 400);
+  }
 
   function enterBuilding(id: string, snap = false): void {
     const view = village.interiorView(id);
@@ -258,41 +351,69 @@ export function mountScene(
       savedTarget.copy(controls.target);
       savedMin = controls.minDistance;
       savedMax = controls.maxDistance;
+      savedNear = camera.near;
+      savedFov = camera.fov;
+      savedPolarMin = controls.minPolarAngle;
+      savedPolarMax = controls.maxPolarAngle;
     }
     entered = id;
-    enterAmount = snap ? 1 : 0;
     if (leaveButton) leaveButton.hidden = false;
-    controls.minDistance = 0.4;
-    controls.maxDistance = 6;
-    camera.fov = 62;
+    camera.near = 0.04;
+    camera.fov = 52;
     camera.updateProjectionMatrix();
-    glideCam.copy(view.position);
-    glideTarget.copy(view.target);
-    gliding = true;
-    if (snap || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      camera.position.copy(view.position);
-      controls.target.copy(view.target);
-      gliding = false;
-      controls.update();
-    }
+    controls.minDistance = 1.15;
+    controls.maxDistance = 9;
+    controls.minPolarAngle = 0.42;
+    controls.maxPolarAngle = Math.PI / 2 - 0.12;
+    village.setEntered(id);
+    village.aimInterior(camera);
+    startGlide(view.position, view.target, snap ? 0 : 200, () => village.aimInterior(camera));
   }
 
-  function leaveBuilding(): void {
-    if (!entered) return;
+  function finishLeave(): void {
     entered = null;
-    enterAmount = 0;
     if (leaveButton) leaveButton.hidden = true;
     controls.minDistance = savedMin;
     controls.maxDistance = savedMax;
-    camera.fov = 42;
+    controls.minPolarAngle = savedPolarMin;
+    controls.maxPolarAngle = savedPolarMax;
+    camera.near = savedNear;
+    camera.fov = savedFov;
     camera.updateProjectionMatrix();
-    camera.position.copy(savedCam);
-    controls.target.copy(savedTarget);
-    village.setEntered(null, 0);
+    village.setEntered(null);
+    controls.enabled = true;
     controls.update();
   }
 
-  leaveButton?.addEventListener("click", () => leaveBuilding());
+  function leaveBuilding(snap = false): void {
+    if (!entered) return;
+    controls.minDistance = 0.5;
+    controls.maxDistance = 90;
+    startGlide(savedCam.clone(), savedTarget.clone(), snap ? 0 : 200, finishLeave);
+  }
+
+  function findPip(): void {
+    glide = null;
+    if (entered) {
+      entered = null;
+      if (leaveButton) leaveButton.hidden = true;
+      controls.minDistance = savedMin;
+      controls.maxDistance = savedMax;
+      controls.minPolarAngle = savedPolarMin;
+      controls.maxPolarAngle = savedPolarMax;
+      camera.near = savedNear;
+      camera.fov = savedFov;
+      camera.updateProjectionMatrix();
+      village.setEntered(null);
+    }
+    controls.enabled = true;
+    framePip();
+  }
+
+  const onLeave = () => leaveBuilding();
+  const onFind = () => findPip();
+  leaveButton?.addEventListener("click", onLeave);
+  findButton?.addEventListener("click", onFind);
 
   function sendPip(id: BuildingId, jump: boolean): void {
     const spot = village.stands[id];
@@ -323,15 +444,8 @@ export function mountScene(
     village.setSeason(atmosphere.look.weights);
     seasonFx.update(elapsed, dt, atmosphere.look);
     village.update(elapsed);
-    if (entered) {
-      enterAmount = Math.min(1, enterAmount + dt * (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 8 : 2.4));
-      village.setEntered(entered, enterAmount);
-      if (gliding) {
-        camera.position.lerp(glideCam, 0.14);
-        controls.target.lerp(glideTarget, 0.14);
-        if (camera.position.distanceTo(glideCam) < 0.08) gliding = false;
-      }
-    }
+    if (entered) village.aimInterior(camera);
+    stepGlide();
     if (doorWatch && goal) {
       const door = village.stands[goal]?.stand;
       if (door && pip.group.position.distanceTo(door) < 0.7) {
@@ -412,17 +526,45 @@ export function mountScene(
   }
 
   if (new URLSearchParams(location.search).has("shot")) {
+    const ui = document.getElementById("ui");
+    if (ui) ui.style.display = "none";
     const shot = {
       show: showShot,
       showBuilding(id: BuildingId, time: "dawn" | "noon" | "night", view: "out" | "in") {
+        const designed = scene.getObjectByName("designed-barn");
+        if (designed) designed.visible = false;
         showShot(id === "workshop" ? "studio" : id === "gallery" ? "gallery" : "village", time);
         if (view === "out") {
-          leaveBuilding();
+          leaveBuilding(true);
           frameBuilding(id);
           return;
         }
         enterBuilding(id, true);
-        village.setEntered(id, 1);
+      },
+      orbit(yaw: number) {
+        const offset = camera.position.clone().sub(controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        camera.position.copy(controls.target).add(offset);
+        controls.update();
+        if (entered) village.aimInterior(camera);
+      },
+      gliding() {
+        return glide !== null;
+      },
+      sample(amount: number) {
+        if (!glide) return;
+        const clamped = Math.min(1, Math.max(0, amount));
+        const eased = 1 - (1 - clamped) ** 3;
+        camera.position.lerpVectors(glide.fromCam, glide.toCam, eased);
+        controls.target.lerpVectors(glide.fromTarget, glide.toTarget, eased);
+        controls.update();
+        if (entered) village.aimInterior(camera);
+        glideHold = clamped < 1;
+        if (clamped < 1) return;
+        const done = glide.then;
+        glide = null;
+        controls.enabled = true;
+        done?.();
       },
       leave() {
         leaveBuilding();
@@ -436,7 +578,7 @@ export function mountScene(
       },
       showDesigned(time: "dawn" | "noon" | "night", view: "out" | "in") {
         showShot("village", time);
-        leaveBuilding();
+        leaveBuilding(true);
         let mesh = scene.getObjectByName("designed-barn");
         if (!mesh) {
           const made = fromTemplate("barn", { wall_colour: "#c4a574", roof_colour: "#6d4034", roof_style: "gable", window_count: 4, door_side: "front", chimney: true, size: 1 }, undefined, "Barn");
@@ -453,21 +595,17 @@ export function mountScene(
         }
         setWindowsGlow(mesh, time === "night" ? 1 : time === "dawn" ? 0.35 : 0);
         if (view === "in") {
-          mesh.traverse((node) => {
-            if (node.name === "roof" || node.name === "front") node.visible = false;
-            if (node.name === "interior") node.visible = true;
-          });
-          camera.position.copy(mesh.localToWorld(new THREE.Vector3(0.4, 1.55, 2.6)));
-          controls.target.copy(mesh.localToWorld(new THREE.Vector3(0, 0.7, 0)));
+          const depth = typeof mesh.userData.spec?.footprint?.depth === "number" ? mesh.userData.spec.footprint.depth : 3.4;
+          camera.position.copy(mesh.localToWorld(new THREE.Vector3(0.35, 1.7, depth / 2 + 1.6)));
+          controls.target.copy(mesh.localToWorld(new THREE.Vector3(0, 1.05, 0)));
+          controls.update();
+          setCutaway(mesh, true, camera.position);
         } else {
-          mesh.traverse((node) => {
-            if (node.name === "roof" || node.name === "front") node.visible = true;
-            if (node.name === "interior") node.visible = false;
-          });
-          camera.position.copy(mesh.localToWorld(new THREE.Vector3(2.2, 2.5, 6.6)));
+          setCutaway(mesh, false);
+          camera.position.copy(mesh.localToWorld(new THREE.Vector3(2.4, 2.6, 6.8)));
           controls.target.copy(mesh.localToWorld(new THREE.Vector3(0, 1.2, 0)));
+          controls.update();
         }
-        controls.update();
       },
     };
     Object.assign(window, { __pipShot: shot });
@@ -534,6 +672,8 @@ export function mountScene(
       window.removeEventListener("pointerup", onUp);
       renderer.domElement.removeEventListener("contextmenu", onContext);
       qualityButton?.removeEventListener("click", onQuality);
+      leaveButton?.removeEventListener("click", onLeave);
+      findButton?.removeEventListener("click", onFind);
       controls.dispose();
       renderer.dispose();
     },

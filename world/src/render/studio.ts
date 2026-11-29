@@ -150,13 +150,13 @@ function buildEffects(): THREE.Group {
   const brush = new THREE.Group();
   brush.add(box(0.05, 0.22, 0.04, "#6b4126", 0, 0.08, 0));
   brush.add(box(0.07, 0.05, 0.05, "#c23b3b", 0, -0.04, 0));
-  brush.position.set(-0.05, 0.9, 1.12);
+  brush.position.set(-0.22, 1.15, 0.16);
   art.add(brush);
   fx.brush = brush;
   const dabColours = ["#c23b3b", "#2f5f9a", "#e2b33a", "#3d7a4a"];
   dabColours.forEach((colour, index) => {
     const dab = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), material(colour, 0.55));
-    dab.position.set(-0.28 + index * 0.14, 0.78 + (index % 2) * 0.12, 1.08);
+    dab.position.set(-0.16 + index * 0.1, 1.12 + (index % 2) * 0.08, 0.08);
     art.add(dab);
     fx.dabs.push(dab);
   });
@@ -166,7 +166,7 @@ function buildEffects(): THREE.Group {
   const design = new THREE.Group();
   design.name = "fx-design";
   for (let index = 0; index < 3; index += 1) {
-    const sheet = box(0.28, 0.01, 0.36, index === 1 ? "#d5e4f5" : "#f7f4ee", 1.15 + index * 0.08, 1.05, -0.05);
+    const sheet = box(0.28, 0.01, 0.36, index === 1 ? "#d5e4f5" : "#f7f4ee", 0.55 + index * 0.06, 0.72, 0.12);
     sheet.rotation.y = -0.4 + index * 0.35;
     design.add(sheet);
     fx.sheets.push(sheet);
@@ -176,8 +176,8 @@ function buildEffects(): THREE.Group {
 
   const writing = new THREE.Group();
   writing.name = "fx-writing";
-  const left = box(0.22, 0.012, 0.3, "#f4efe4", 1.15, 0.8, -0.15);
-  const right = box(0.22, 0.012, 0.3, "#fffaf2", 1.4, 0.8, -0.15);
+  const left = box(0.22, 0.012, 0.3, "#f4efe4", 0.48, 0.62, 0.05);
+  const right = box(0.22, 0.012, 0.3, "#fffaf2", 0.72, 0.62, 0.05);
   writing.add(left, right);
   fx.pages.push(left, right);
   root.add(writing);
@@ -185,7 +185,7 @@ function buildEffects(): THREE.Group {
 
   const screen = new THREE.Group();
   screen.name = "fx-screen";
-  screen.add(box(0.34, 0.24, 0.04, "#2c3a4e", 1.45, 0.95, 0.05));
+  screen.add(box(0.34, 0.24, 0.04, "#2c3a4e", 0.62, 0.95, 0.08));
   const glow = new THREE.MeshStandardMaterial({
     color: "#d7ecff",
     emissive: "#9fd0ff",
@@ -193,7 +193,7 @@ function buildEffects(): THREE.Group {
     roughness: 0.35,
   });
   const glass = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.02), glow);
-  glass.position.set(1.45, 0.95, 0.08);
+  glass.position.set(0.62, 0.95, 0.11);
   screen.add(glass);
   fx.screenMat = glow;
   root.add(screen);
@@ -207,7 +207,7 @@ function buildEffects(): THREE.Group {
     [1.48, 0.72],
   ] as const) {
     const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * scale, 0.1 * scale, 0.04, 8), gearMat);
-    gear.position.set(x, 0.86, -0.05);
+    gear.position.set(x - 0.7, 0.7, 0.05);
     mechanic.add(gear);
     fx.gears.push(gear);
   }
@@ -221,11 +221,14 @@ function buildEffects(): THREE.Group {
 
 function ensureStudio(parent: THREE.Group): THREE.Mesh {
   const found = parent.getObjectByName("studio-canvas");
-  const canvas = found instanceof THREE.Mesh ? found : box(0.42, 0.52, 0.03, "#f6f0e4", -0.17, 0.86, 1.02);
+  const canvas = found instanceof THREE.Mesh ? found : box(0.46, 0.56, 0.04, "#f6f0e4", 0, 1.18, 0);
   if (!(found instanceof THREE.Mesh)) {
     canvas.name = "studio-canvas";
     setMap(canvas, blankSketch);
     parent.add(canvas);
+    parent.add(box(0.06, 1.05, 0.06, "#6b4128", -0.16, 0.58, -0.08));
+    parent.add(box(0.06, 1.05, 0.06, "#6b4128", 0.16, 0.58, -0.08));
+    parent.add(box(0.5, 0.05, 0.08, "#6b4128", 0, 0.86, -0.06));
   }
   if (!parent.getObjectByName("studio-fx")) parent.add(buildEffects());
   let extras = parent.getObjectByName("studio-extras");
@@ -240,16 +243,16 @@ function ensureStudio(parent: THREE.Group): THREE.Mesh {
 export function updateStudioFx(time: number): void {
   if (!fx.root || !fx.mode || reduceMotion) return;
   if (fx.mode === "art" && fx.brush) {
-    fx.brush.position.x = -0.22 + Math.sin(time * 2.4) * 0.16;
-    fx.brush.position.y = 0.78 + Math.cos(time * 1.8) * 0.1;
+    fx.brush.position.x = -0.22 + Math.sin(time * 2.4) * 0.1;
+    fx.brush.position.y = 1.15 + Math.cos(time * 1.8) * 0.06;
     fx.dabs.forEach((dab, index) => {
       const pulse = (Math.sin(time * 3.1 + index * 1.3) + 1) / 2;
       dab.scale.setScalar(0.35 + pulse);
-      dab.position.z = 1.06 + pulse * 0.03;
+      dab.position.z = 0.08 + pulse * 0.02;
     });
   } else if (fx.mode === "design") {
     fx.sheets.forEach((sheet, index) => {
-      sheet.position.y = 1.02 + Math.sin(time * 1.4 + index) * 0.08;
+      sheet.position.y = 0.72 + Math.sin(time * 1.4 + index) * 0.04;
       sheet.rotation.y = -0.5 + index * 0.4 + Math.sin(time * 0.8 + index) * 0.15;
     });
   } else if (fx.mode === "writing") {
@@ -312,14 +315,14 @@ function displayPiece(item: CreationView): THREE.Group {
 }
 
 const GALLERY_SLOTS: [number, number, number][] = [
-  [-1.35, 0.85, -1.55],
-  [0.2, 0.85, -1.55],
-  [1.35, 0.55, -1.5],
-  [-1.55, 0.72, -0.15],
-  [0.15, 0.55, -0.35],
-  [1.55, 0.62, 0.15],
-  [-0.55, 0.35, 0.15],
-  [0.85, 1.15, -1.55],
+  [-1.35, 0.42, 0.08],
+  [-0.65, 0.4, 0.22],
+  [0.05, 0.44, 0.04],
+  [0.75, 0.4, 0.2],
+  [1.4, 0.42, 0.06],
+  [-1.0, 0.36, -0.18],
+  [0.4, 0.38, -0.16],
+  [1.1, 0.36, -0.12],
 ];
 
 export function syncStudio(parent: THREE.Group, drafts: CreationView[]): void {
@@ -342,8 +345,8 @@ export function syncStudio(parent: THREE.Group, drafts: CreationView[]): void {
   else setMap(canvas, blankSketch);
   showMode(modeOf(main.type));
   if (!(extras instanceof THREE.Group)) return;
-  rest.slice(0, 3).forEach((item, index) => {
-    const card = box(0.16, 0.2, 0.02, "#f6f0e4", -1.85 + index * 0.2, 1.38, -1.9);
+    rest.slice(0, 3).forEach((item, index) => {
+    const card = box(0.16, 0.2, 0.02, "#f6f0e4", 0.42 + index * 0.2, 1.15, 0.02);
     card.userData.creationId = item.id;
     const url = item.versions.at(-1)?.thumbnailUrl ?? null;
     if (url) paint(url, card);

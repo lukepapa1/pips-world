@@ -18,6 +18,9 @@ export const SLOT_KINDS = [
 
 export const MAX_BUILDING_SIZE = 8;
 export const MAX_SLOTS = 30;
+export const WALL_THICKNESS = 0.18;
+export const ROOF_OVERHANG = 0.26;
+export const ROOF_PITCH = 0.58;
 
 export type BuildingTemplate = (typeof BUILDING_TEMPLATES)[number];
 export type WallStyle = (typeof WALL_STYLES)[number];
@@ -79,7 +82,7 @@ const ACCEPTS: Record<SlotKind, string[]> = {
   shelf: ["art", "writing", "design"],
   bookcase: ["writing"],
   desk: ["writing"],
-  easel: ["art"],
+  easel: ["art", "design", "writing", "game", "site", "mechanic"],
   workbench: ["mechanic", "design", "site"],
   table: ["art", "writing", "design"],
   bed: ["art"],
@@ -178,8 +181,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function pullInside(slotRow: BuildingSlot, width: number, depth: number, floors: 1 | 2): BuildingSlot {
-  const halfW = width / 2 - 0.25;
-  const halfD = depth / 2 - 0.25;
+  const margin = WALL_THICKNESS + 0.22;
+  const halfW = width / 2 - margin;
+  const halfD = depth / 2 - margin;
   const maxY = floors * 1.45;
   const size: [number, number, number] = [
     clamp(slotRow.size[0], 0.15, Math.min(1.6, width - 0.4)),
@@ -281,6 +285,46 @@ export function fromTemplate(
   return settleBuilding(draft, notes);
 }
 
+function spanOf(width: number, depth: number, side: DoorSide): number {
+  return side === "front" || side === "back" ? width : depth;
+}
+
+function openingCenter(width: number, depth: number, side: DoorSide, position: number): number {
+  const along = position * (spanOf(width, depth, side) / 2 - 0.55);
+  return side === "back" ? -along : along;
+}
+
+function separateWindows(
+  width: number,
+  depth: number,
+  doorSide: DoorSide,
+  doorPos: number,
+  windows: BuildingBody["windows"],
+): { windows: BuildingBody["windows"]; moved: boolean } {
+  const doorU = openingCenter(width, depth, doorSide, doorPos);
+  let moved = false;
+  const next = windows.map((win) => ({ ...win }));
+  for (const win of next) {
+    for (let guard = 0; guard < 8; guard += 1) {
+      const span = spanOf(width, depth, win.side);
+      const u = openingCenter(width, depth, win.side, win.position);
+      const half = 0.34;
+      const doorClash = win.side === doorSide && win.floor === 1 && Math.abs(u - doorU) < 0.36 + half;
+      const edge = Math.abs(u) + half > span / 2 - 0.16;
+      if (!doorClash && !edge) break;
+      moved = true;
+      const push = u >= doorU ? 0.1 : -0.1;
+      const shifted = clamp(win.position + push, -0.8, 0.8);
+      if (Math.abs(shifted - win.position) < 0.001) {
+        win.position = clamp(win.position - push, -0.8, 0.8);
+      } else {
+        win.position = shifted;
+      }
+    }
+  }
+  return { windows: next, moved };
+}
+
 function readSlots(raw: unknown[], fallback: BuildingSlot[]): BuildingSlot[] {
   const made: BuildingSlot[] = [];
   for (const item of raw) {
@@ -358,6 +402,8 @@ export function settleBuilding(raw: unknown, notes: string[] = []): { spec: Buil
         .filter((item): item is BuildingBody["windows"][number] => item !== null)
         .slice(0, 8)
     : windowsFor(base.windows, floors, doorSide);
+  const separated = separateWindows(width, depth, doorSide, doorPos, windows);
+  if (separated.moved) notes.push("A window was moved so it stays on the wall, clear of the door.");
   const spec: BuildingBody = {
     kind: "building",
     template,
@@ -372,7 +418,7 @@ export function settleBuilding(raw: unknown, notes: string[] = []): { spec: Buil
       colour: colourOf(roof?.colour, base.roofColour),
     },
     door: { side: doorSide, position: Math.round(doorPos * 100) / 100 },
-    windows,
+    windows: separated.windows,
     chimney: row?.chimney === true || (row?.chimney === undefined && base.chimney),
     skylight: row?.skylight === true || (row?.skylight === undefined && base.skylight),
     sign: typeof row?.sign === "string" ? row.sign.trim().slice(0, 24) : "",
@@ -386,6 +432,38 @@ export function settleBuilding(raw: unknown, notes: string[] = []): { spec: Buil
     spec.door = { side: "front", position: 0 };
   }
   return { spec, notes };
+}
+
+export type BuildingMeasures = {
+  width: number;
+  depth: number;
+  wallHeight: number;
+  thickness: number;
+  pitch: number;
+  overhang: number;
+  floors: 1 | 2;
+};
+
+/** One measurement set for the shell. Walls, roof, porch and interior all read this. */
+export function measuresOf(spec: BuildingBody): BuildingMeasures {
+  const floors = spec.floors === 2 ? 2 : 1;
+  const pitch = spec.roof.style === "flat" ? 0 : spec.roof.style === "shed" ? 0.34 : spec.template === "tower" ? 0.78 : ROOF_PITCH;
+  return {
+    width: spec.footprint.width,
+    depth: spec.footprint.depth,
+    wallHeight: floors === 2 ? 4.2 : 2.32,
+    thickness: WALL_THICKNESS,
+    pitch,
+    overhang: ROOF_OVERHANG,
+    floors,
+  };
+}
+
+export function porchOf(spec: BuildingBody): { width: number; depth: number } | null {
+  if (spec.template === "tower") return null;
+  if (spec.template === "pavilion") return { width: spec.footprint.width * 0.92, depth: 1.45 };
+  if (spec.template === "barn") return { width: Math.min(spec.footprint.width * 0.62, spec.footprint.width - 0.4), depth: 0.72 };
+  return { width: Math.min(spec.footprint.width * 0.7, Math.max(1.35, spec.footprint.width - 0.45)), depth: 0.96 };
 }
 
 export function buildingBlueprint(body: BuildingBody) {

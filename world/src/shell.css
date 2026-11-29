@@ -48,7 +48,7 @@ button { min-height: 44px; }
 #leave-building {
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  bottom: calc(228px + env(safe-area-inset-bottom));
   z-index: 7;
   min-height: 44px;
   padding: 0 16px;
@@ -79,7 +79,7 @@ body:not([data-tab="world"]) #plot-map {
   display: none !important;
 }
 
-#open-map, #quality {
+#open-map, #quality, #find-pip {
   min-width: 44px;
   min-height: 44px;
   padding: 8px 12px;

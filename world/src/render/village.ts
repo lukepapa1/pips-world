@@ -12,6 +12,10 @@ import {
   liveSpec,
   starterObjects,
   autoAssign,
+  galleryPicks,
+  measuresOf,
+  porchOf,
+  studioDrafts,
   villageBuilding,
   type BlueprintRecord,
   type BuildingBody,
@@ -23,7 +27,7 @@ import {
   type WorldObject,
 } from "@pips/shared";
 import { layBlueprintCopies, makeBlueprintMesh } from "./blueprintMesh";
-import { updateStudioFx } from "./studio";
+import { syncGallery, syncStudio, updateStudioFx } from "./studio";
 import { fillSlots, makeBuildingMesh, setCutaway, setOccupant, setWindowsGlow, type SlotVisual } from "./buildingMesh";
 import { makePiece } from "./pieces";
 import type { Quality } from "./quality";
@@ -272,7 +276,8 @@ export type Village = {
   route(from: BuildingId | null, to: BuildingId): THREE.Vector3[];
   frontView(id: BuildingId): { position: THREE.Vector3; target: THREE.Vector3 };
   interiorView(id: string): { position: THREE.Vector3; target: THREE.Vector3 } | null;
-  setEntered(id: string | null, amount: number): void;
+  setEntered(id: string | null): void;
+  aimInterior(camera: THREE.Camera): void;
   setOccupied(id: BuildingId | null, insideView: boolean): void;
 };
 
@@ -378,12 +383,16 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     shells.set(name, shell);
     const body = shell.userData.spec as BuildingBody | undefined;
     if (body?.chimney) {
+      const chimney = shell.userData.chimneyLocal instanceof THREE.Vector3 ? shell.userData.chimneyLocal : new THREE.Vector3(body.footprint.width * 0.22, 2.8, 0);
       for (let i = 0; i < 3; i += 1) {
         const puff = new THREE.Mesh(
           new THREE.SphereGeometry(0.1, 8, 6),
           mat("#f7f4ee", { transparent: true, opacity: 0.3, depthWrite: false, roughness: 1 }),
         );
-        puff.position.set(body.footprint.width * 0.22, body.floors === 2 ? 3.5 : 2.45, -body.footprint.depth * 0.12);
+        puff.name = "chimney-smoke";
+        puff.userData.baseY = chimney.y + 0.18 + i * 0.06;
+        puff.position.copy(chimney);
+        puff.position.y = puff.userData.baseY;
         group.add(puff);
         smoke.push(puff);
       }
@@ -396,6 +405,37 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     buildings[id] = group;
   }
   for (const id of ["home", "library", "workshop", "gallery", "mailbox"] as BuildingId[]) mountFixed(id);
+
+  const studioPorch = new THREE.Group();
+  studioPorch.name = "studio-porch";
+  buildings.workshop.add(studioPorch);
+  const galleryForecourt = new THREE.Group();
+  galleryForecourt.name = "gallery-forecourt";
+  buildings.gallery.add(galleryForecourt);
+  const galleryPieces = new THREE.Group();
+  galleryPieces.name = "gallery-pieces";
+  galleryForecourt.add(galleryPieces);
+  const forecourtPad = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 1.5), mat("#e4d8c8", { roughness: 1 }));
+  forecourtPad.position.y = 0.04;
+  forecourtPad.receiveShadow = true;
+  galleryForecourt.add(forecourtPad);
+
+  function placeShows(): void {
+    const studioSpec = shells.get("studio")?.userData.spec as BuildingBody | undefined;
+    if (studioSpec) {
+      const porch = porchOf(studioSpec);
+      const width = porch?.width ?? 1.6;
+      studioPorch.position.set(-width * 0.28, 0, studioSpec.footprint.depth / 2 + (porch?.depth ?? 0.9) * 0.42);
+    }
+    const gallerySpec = shells.get("gallery")?.userData.spec as BuildingBody | undefined;
+    if (gallerySpec) {
+      const porch = porchOf(gallerySpec);
+      galleryForecourt.position.set(0, 0, gallerySpec.footprint.depth / 2 + (porch?.depth ?? 1.4) * 0.62);
+      const padWidth = Math.min(3.6, (porch?.width ?? 3.2) + 0.4);
+      forecourtPad.scale.set(padWidth / 3.4, 1, 1);
+    }
+  }
+  placeShows();
 
   const libraryLight = new THREE.PointLight("#ffd089", 0, 9, 1.4);
   libraryLight.position.set(0, 1.6, 0.2);
@@ -413,18 +453,28 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
 
   const lampMat = mat("#ffd7a1", { emissive: "#ffb15a", emissiveIntensity: 0, roughness: 0.35 });
   const lampPost = mat("#4a3a30", { roughness: 0.9 });
-  function addLamp(group: THREE.Group, x: number, y: number, z: number): void {
+  function addLamp(group: THREE.Group, x: number, y: number, z: number, yard = false): void {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, y, 5), lampPost);
     post.position.set(x, y / 2, z);
     post.castShadow = true;
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), lampMat);
     bulb.position.set(x, y, z);
+    if (yard) {
+      post.name = "yard-lamp";
+      bulb.name = "yard-lamp";
+    }
     group.add(post, bulb);
   }
-  addLamp(buildings.home, -1.15, 1.15, 1.35);
-  addLamp(buildings.library, -1.05, 1.7, 1.15);
-  addLamp(buildings.gallery, -1.9, 1.15, 1.9);
-  addLamp(buildings.mailbox, -0.9, 1.05, 1.05);
+  function lampSpot(id: BuildingId): void {
+    const spec = shells.get(shellName[id])?.userData.spec as BuildingBody | undefined;
+    const half = (spec?.footprint.width ?? 2) / 2;
+    const z = (spec?.footprint.depth ?? 2) / 2 - 0.15;
+    addLamp(buildings[id], -(half + 0.55), 1.25, z, true);
+  }
+  lampSpot("home");
+  lampSpot("library");
+  lampSpot("gallery");
+  lampSpot("mailbox");
   const junctionLamps = new THREE.Group();
   scene.add(junctionLamps);
   for (const id of Object.keys(SLOT) as BuildingId[]) {
@@ -688,25 +738,58 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     const next = shellFrom(spec, name);
     host.add(next);
     shells.set(name, next);
+    const chimney = next.userData.chimneyLocal;
+    if (chimney instanceof THREE.Vector3) {
+      let index = 0;
+      for (const child of host.children) {
+        if (child.name !== "chimney-smoke") continue;
+        child.userData.baseY = chimney.y + 0.18 + index * 0.06;
+        child.position.copy(chimney);
+        child.position.y = child.userData.baseY as number;
+        index += 1;
+      }
+    }
+    placeShows();
     poseStand(id);
   }
 
   let openBuilding: string | null = null;
-  function applyEntered(id: string | null, amount: number): void {
+  function applyEntered(id: string | null): void {
     openBuilding = id;
     for (const buildingId of Object.keys(buildings) as BuildingId[]) {
       const shell = shells.get(shellName[buildingId]);
       const open = id === buildingId;
-      if (shell) setCutaway(shell, open, open ? amount : 0);
+      if (shell) setCutaway(shell, open);
       buildings[buildingId].visible = id === null || open;
+      for (const child of buildings[buildingId].children) {
+        if (child.name === "yard-lamp") child.visible = id === null;
+      }
     }
     for (const [objectId, group] of dynamic) {
       const open = id === objectId;
-      if (group.userData.spec) setCutaway(group, open, open ? amount : 0);
+      if (group.userData.spec) setCutaway(group, open);
       group.visible = id === null || open;
     }
     pathRoot.visible = id === null;
     junctionLamps.visible = id === null;
+    flowerHeads.mesh.visible = id === null;
+    flowerStems.mesh.visible = id === null;
+    rocks.mesh.visible = id === null;
+    studioPorch.visible = id === null;
+    galleryForecourt.visible = id === null;
+  }
+
+  function aimInterior(camera: THREE.Camera): void {
+    if (!openBuilding) return;
+    const world = new THREE.Vector3();
+    camera.getWorldPosition(world);
+    if (isBuildingId(openBuilding)) {
+      const shell = shells.get(shellName[openBuilding]);
+      if (shell) setCutaway(shell, true, world);
+      return;
+    }
+    const group = dynamic.get(openBuilding);
+    if (group?.userData.spec) setCutaway(group, true, world);
   }
 
   function syncObjects(objects: WorldObject[], blueprints: BlueprintRecord[] = [], paths: PathRecord[] = []): void {
@@ -770,7 +853,7 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
       disposeGroup(group);
       dynamic.delete(id);
     }
-    if (openBuilding) applyEntered(openBuilding, 1);
+    if (openBuilding) applyEntered(openBuilding);
     rememberLeaves();
   }
   const placedFlowers = flowerCursor;
@@ -895,7 +978,8 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     update(time: number) {
       smoke.forEach((puff, index) => {
         const cycle = (time * 0.22 + index * 0.33) % 1;
-        puff.position.y = 2.45 + cycle * 0.8;
+        const base = typeof puff.userData.baseY === "number" ? puff.userData.baseY : 2.8;
+        puff.position.y = base + cycle * 0.7;
         puff.scale.setScalar(0.65 + cycle * 1.5);
         const material = puff.material;
         if (material instanceof THREE.MeshStandardMaterial) {
@@ -973,20 +1057,26 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
         }
         fillSlots(host.shell, visuals);
       }
+      placeShows();
+      syncStudio(studioPorch, studioDrafts(items));
+      syncGallery(galleryPieces, galleryPicks(items, 8));
     },
     interiorView(id: string) {
       const group = isBuildingId(id) ? buildings[id] : dynamic.get(id);
       const shell = isBuildingId(id) ? shells.get(shellName[id]) : dynamic.get(id);
       if (!group || !shell) return null;
-      const door = shell.userData.doorLocal instanceof THREE.Vector3 ? shell.userData.doorLocal : new THREE.Vector3(0, 0, 2);
-      const activity = shell.userData.activity instanceof THREE.Vector3 ? shell.userData.activity : new THREE.Vector3(0, 0, 0);
+      const spec = shell.userData.spec as BuildingBody | undefined;
+      const measures = spec ? measuresOf(spec) : null;
+      const eye = measures ? Math.min(1.55, measures.wallHeight * 0.46) : 1.35;
+      const out = measures ? measures.depth / 2 + 1.45 : 2.5;
       return {
-        position: group.localToWorld(new THREE.Vector3(door.x * 0.04 + 0.35, 1.55, door.z * 0.9)),
-        target: group.localToWorld(new THREE.Vector3(activity.x * 0.1, 0.65, -0.15)),
+        position: group.localToWorld(new THREE.Vector3(0.2, eye + 0.35, out)),
+        target: group.localToWorld(new THREE.Vector3(0, eye * 0.75, 0)),
       };
     },
-    setEntered(id: string | null, amount: number) {
-      applyEntered(id, amount);
+    aimInterior,
+    setEntered(id: string | null) {
+      applyEntered(id);
     },
     setOccupied(id: BuildingId | null, insideView: boolean) {
       for (const buildingId of Object.keys(buildings) as BuildingId[]) {
@@ -1023,9 +1113,17 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     },
     frontView(id) {
       const group = buildings[id];
+      const spec = shells.get(shellName[id])?.userData.spec as BuildingBody | undefined;
+      const measures = spec ? measuresOf(spec) : null;
+      const height = measures?.wallHeight ?? 2.4;
+      const depth = measures?.depth ?? 3;
+      const rise = (measures?.pitch ?? 0.5) * ((measures?.width ?? 3) / 2);
+      const peak = height + Math.max(0.4, rise - 0.2);
+      const dist = Math.max(8.2, peak * 2.35);
+      const camY = Math.max(2.6, peak * 0.78);
       return {
-        position: group.localToWorld(new THREE.Vector3(3.8, 2.7, 7.4)),
-        target: group.localToWorld(new THREE.Vector3(0, 1.2, 0)),
+        position: group.localToWorld(new THREE.Vector3(depth * 0.28, camY, dist)),
+        target: group.localToWorld(new THREE.Vector3(0, height * 0.36, 0)),
       };
     },
   };

@@ -92,6 +92,38 @@ export function plotCenter(gridX: number, gridZ: number): { x: number; z: number
   return { x: gridX * PLOT_SIZE, z: gridZ * PLOT_SIZE };
 }
 
+/** Keep a ground target on unlocked plots. With none recorded yet, the starting village land is open. */
+export function clampToUnlockedLand(
+  x: number,
+  z: number,
+  plots: ReadonlyArray<Pick<PlotRecord, "gridX" | "gridZ" | "status">>,
+): { x: number; z: number } {
+  const open = plots.filter((plot) => plot.status === "unlocked");
+  const cells =
+    open.length > 0
+      ? open
+      : STARTING_PLOTS.map(([gridX, gridZ]) => ({ gridX, gridZ, status: "unlocked" as const }));
+  for (const cell of cells) {
+    const bounds = plotBounds(cell.gridX, cell.gridZ);
+    if (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ) return { x, z };
+  }
+  let best = cells[0];
+  let bestDistance = Infinity;
+  for (const cell of cells) {
+    const center = plotCenter(cell.gridX, cell.gridZ);
+    const distance = (center.x - x) ** 2 + (center.z - z) ** 2;
+    if (distance < bestDistance) {
+      best = cell;
+      bestDistance = distance;
+    }
+  }
+  const bounds = plotBounds(best?.gridX ?? 0, best?.gridZ ?? 0);
+  return {
+    x: Math.min(bounds.maxX, Math.max(bounds.minX, x)),
+    z: Math.min(bounds.maxZ, Math.max(bounds.minZ, z)),
+  };
+}
+
 export function plotNeighbors(gridX: number, gridZ: number): Array<[number, number]> {
   return [
     [gridX + 1, gridZ],

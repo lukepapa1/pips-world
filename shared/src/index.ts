@@ -30,10 +30,11 @@ export {
   validateBlueprint,
 } from "./blueprint.js";
 export { STARTER_BLUEPRINTS } from "./catalogue.js";
-export type { BuildingBody, BuildingParams, BuildingSlot, BuildingTemplate, DoorSide, SlotKind } from "./building.js";
+export type { BuildingBody, BuildingMeasures, BuildingParams, BuildingSlot, BuildingTemplate, DoorSide, SlotKind } from "./building.js";
 export {
   BUILDING_TEMPLATES,
   MAX_SLOTS,
+  WALL_THICKNESS,
   activitySlot,
   approachOf,
   autoAssign,
@@ -41,6 +42,8 @@ export {
   doorPad,
   fromTemplate,
   isBuildingTemplate,
+  measuresOf,
+  porchOf,
   rotationTowardOrigin,
   settleBuilding,
   villageBuilding,
@@ -85,6 +88,7 @@ export {
   STARTING_PLOTS,
   TERRAINS,
   approachPoint,
+  clampToUnlockedLand,
   compassName,
   exploreTitle,
   footprintInside,
