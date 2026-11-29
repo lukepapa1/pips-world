@@ -15,6 +15,7 @@ import { continueStudy, endStudy, saveNote, searchNotes, startStudy } from "./gr
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
 import { explainToolError } from "./toolArgs.js";
+import { currentCheckIn } from "./traits.js";
 
 const TEXT_MAX = 4000;
 const FILE_MAX = 12_000;
@@ -83,9 +84,26 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "write_diary",
     description:
-      "Save the diary entry for this tick, about what you did and noticed since your last entry. Call this at the end of every tick. Example: write_diary(text=\"I placed a garden bed near the path.\").",
-    parameters: TEXT_SCHEMA,
+      "Save the diary entry for this tick, about what you did and noticed since your last entry. Call this at the end of every tick. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"I placed a garden bed near the path.\").",
+    parameters: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The diary entry." },
+        mood_word: { type: "string", description: "Optional word of your own. Leave it out if you do not want one." },
+        happiness: { type: "integer", description: "Optional whole number from 1 to 5." },
+        curiosity: { type: "integer", description: "Optional whole number from 1 to 5." },
+        energy: { type: "integer", description: "Optional whole number from 1 to 5." },
+      },
+      required: ["text"],
+    },
     required: ["text"],
+  },
+  {
+    name: "check_in",
+    description:
+      "Show the readings the village keeps from what you have done. Optional. You do not have to call it. Example: check_in().",
+    parameters: { type: "object", properties: {} },
+    required: [],
   },
   {
     name: "write_journal",
@@ -639,6 +657,8 @@ export async function executeTool(
       return runView(args, tick, flags);
     case "write_diary":
       return writeDiary(args, tick, flags);
+    case "check_in":
+      return { result: currentCheckIn(tick), kind: null };
     case "write_journal":
       return writeJournal(args, tick, flags);
     case "update_identity":
@@ -896,6 +916,20 @@ function moveTo(args: Record<string, unknown>, tick: number): ToolOutcome {
   return { result, kind: "move" };
 }
 
+function optionalRating(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const number = typeof value === "number" ? value : typeof value === "string" && /^\d$/.test(value.trim()) ? Number(value) : Number.NaN;
+  if (!Number.isInteger(number) || number < 1 || number > 5) return null;
+  return number;
+}
+
+function optionalWord(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const word = value.trim().replace(/\s+/g, " ");
+  if (!word || word.length > 40) return null;
+  return word;
+}
+
 function writeDiary(args: Record<string, unknown>, tick: number, flags: ToolFlags): ToolOutcome {
   const parsed = textOf(args, TEXT_MAX);
   if ("error" in parsed) return { result: parsed.error, kind: null };
@@ -911,7 +945,14 @@ function writeDiary(args: Record<string, unknown>, tick: number, flags: ToolFlag
   publish(
     makeEvent<Extract<WorldEvent, { kind: "diary" }>>(
       "diary",
-      { entryId: randomUUID(), body: parsed.text },
+      {
+        entryId: randomUUID(),
+        body: parsed.text,
+        moodWord: optionalWord(args.mood_word),
+        happiness: optionalRating(args.happiness),
+        curiosity: optionalRating(args.curiosity),
+        energy: optionalRating(args.energy),
+      },
       tick,
     ),
   );

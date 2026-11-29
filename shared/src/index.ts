@@ -5,6 +5,55 @@ import type { BuildAction, WorldObject } from "./objects.js";
 import type { PlotRecord } from "./plots.js";
 import type { LandView } from "./land.js";
 
+export type {
+  Evidence,
+  EvidenceKind,
+  Habit,
+  JourneyMoment,
+  MoodBand,
+  PersonalityName,
+  PersonalityScores,
+  Pictogram,
+  SelfMark,
+  TraitReason,
+  TraitsConfig,
+  TraitsFace,
+  TraitsView,
+  VitalName,
+  VitalScores,
+  VitalStep,
+} from "./traits.js";
+export {
+  PERSONALITY,
+  PERSONALITY_LABELS,
+  TRAITS_DEFAULTS,
+  VITALS,
+  VITAL_LABELS,
+  calendarDays,
+  checkInText,
+  floorBucket,
+  journeyMoments,
+  localDateKey,
+  localHour,
+  moodBand,
+  moodColor,
+  moodPictogram,
+  observePersonality,
+  personalityNotes,
+  reportsDiffer,
+  restingScores,
+  rollVitals,
+  roundScore,
+  scaleRating,
+  signatureHabits,
+  smoothPersonality,
+  stepVitals,
+  utcFromZoned,
+  whysFrom,
+  wordBand,
+} from "./traits.js";
+export { sampleTraitsView } from "./traitsSample.js";
+
 export type { BuildAction, BuildableType, PlaceType, WorldObject } from "./objects.js";
 export type {
   BlueprintBehaviour,
@@ -230,6 +279,10 @@ export type DiaryRow = {
   body: string;
   createdAt: string;
   readAt: string | null;
+  moodWord?: string | null;
+  happiness?: number | null;
+  curiosity?: number | null;
+  energy?: number | null;
 };
 
 export type JournalRow = {
@@ -271,7 +324,14 @@ export type WorldEvent =
     })
   | (EventBase & {
       kind: "diary";
-      payload: { entryId: string; body: string };
+      payload: {
+        entryId: string;
+        body: string;
+        moodWord?: string | null;
+        happiness?: number | null;
+        curiosity?: number | null;
+        energy?: number | null;
+      };
     })
   | (EventBase & {
       kind: "journal";

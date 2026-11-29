@@ -13,6 +13,7 @@ import { startServer } from "./server.js";
 import { startSeasonClock, stopSeasonClock } from "./season.js";
 import { startSimulator, stopSimulator } from "./simulator.js";
 import { initTickFromDb } from "./tickState.js";
+import { startTraitsClock, stopTraitsClock } from "./traits.js";
 
 loadEnv(path.join(repoRoot(), ".env"));
 applyOwnerTimezone();
@@ -39,6 +40,7 @@ else console.log("OWNER_PASSWORD is not set. Login is off.");
 if (demoMode()) startSimulator();
 else startScheduler();
 startSeasonClock();
+startTraitsClock();
 startChatWatch();
 void noteNewProjects();
 startQuietWatch();
@@ -55,6 +57,7 @@ async function shutdown(signal: string): Promise<void> {
   stopSimulator();
   stopChatWatch();
   stopSeasonClock();
+  stopTraitsClock();
   stopQuietWatch();
   await waitForTickToFinish();
   await new Promise<void>((resolve) => {

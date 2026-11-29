@@ -16,6 +16,9 @@ import { connect } from "./socket";
 import type { OverviewData, OverviewTab, OverviewUi } from "./overviewPanel";
 import { eventClass, eventLabel, eventText } from "./describe";
 import { mountAlerts } from "./alerts";
+import { bindTraits, mountTraits, traitsShell } from "./traitsPanel";
+import "./traits.css";
+import type { TraitsFace } from "@pips/shared";
 import {
   getState,
   markDigestReadLocal,
@@ -245,7 +248,12 @@ function chatSession(): string {
 export function createUI(
   send: (message: ClientMessage) => boolean,
   onChat: (visual: { open: boolean; reply: string | null }) => void,
+  onFace: (face: TraitsFace) => void,
 ): UI {
+  const traitsRoot = document.getElementById("traits-root");
+  if (traitsRoot && !document.getElementById("traits")) traitsRoot.innerHTML = traitsShell(true);
+  bindTraits();
+  const traits = mountTraits(onFace);
   const clockText = must<HTMLElement>("clock-text");
   const browsing = must<HTMLElement>("browsing");
   const presence = must<HTMLElement>("presence");
@@ -296,13 +304,13 @@ export function createUI(
   const overview = must<HTMLElement>("overview");
   const overviewBody = must<HTMLElement>("overview-body");
   const openOverviewButton = must<HTMLButtonElement>("open-overview");
-  const settings = must<HTMLElement>("settings");
+  const traitsPanel = must<HTMLElement>("traits");
   const pipSheet = must<HTMLElement>("pip-sheet");
   const pipSheetSub = must<HTMLElement>("pip-sheet-sub");
   const tabbar = must<HTMLElement>("tabbar");
   const tabWorld = must<HTMLButtonElement>("tab-world");
   const statusPill = must<HTMLButtonElement>("status-pill");
-  const openSettingsButton = must<HTMLButtonElement>("open-settings");
+  const openTraitsButton = must<HTMLButtonElement>("open-traits");
   const hudInbox = must<HTMLButtonElement>("hud-inbox");
   const hudBadge = must<HTMLElement>("hud-badge");
   const retry = must<HTMLButtonElement>("retry");
@@ -554,7 +562,7 @@ export function createUI(
       growth.hidden &&
       creations.hidden &&
       overview.hidden &&
-      settings.hidden &&
+      traitsPanel.hidden &&
       pipSheet.hidden &&
       alerts.isOpen() === false;
   }
@@ -572,7 +580,7 @@ export function createUI(
     mailbox.hidden = tab !== "inbox";
     chat.hidden = true;
     blueprints.hidden = true;
-    settings.hidden = true;
+    traits.close();
     pipSheet.hidden = true;
     if (!digest.hidden) hideDigest();
     for (const button of tabbar.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
@@ -870,7 +878,7 @@ export function createUI(
     openPip() {
       pipSheetSub.textContent = clockText.textContent;
       chat.hidden = true;
-      settings.hidden = true;
+      traits.close();
       digest.hidden = true;
       pipSheet.hidden = false;
       refreshScrim();
@@ -1030,7 +1038,7 @@ export function createUI(
       target.dataset.close === "creations" ||
       target.dataset.close === "overview" ||
       target.dataset.close === "pip" ||
-      target.dataset.close === "settings"
+      target.dataset.close === "traits"
     ) {
       closePanels();
     }
@@ -1154,13 +1162,18 @@ export function createUI(
   tabWorld.addEventListener("click", () => showTab("world"));
   statusPill.addEventListener("click", () => ui.openPip());
   hudInbox.addEventListener("click", () => ui.openMailbox());
-  openSettingsButton.addEventListener("click", () => {
+  traitsPanel.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest("[data-traits-tab='system']")) loadStatus();
+  });
+  openTraitsButton.addEventListener("click", () => {
     chat.hidden = true;
     pipSheet.hidden = true;
     digest.hidden = true;
-    settings.hidden = false;
+    traits.open("now");
+    openTraitsButton.setAttribute("aria-expanded", "true");
     refreshScrim();
-    loadStatus();
   });
   retry.addEventListener("click", () => connect());
   pipSheet.addEventListener("click", (event) => {
@@ -1181,7 +1194,13 @@ export function createUI(
     }
     const settingsButton = target.closest<HTMLElement>("[data-open-settings]");
     if (settingsButton) {
-      openSettingsButton.click();
+      chat.hidden = true;
+      pipSheet.hidden = true;
+      digest.hidden = true;
+      traits.open("system");
+      openTraitsButton.setAttribute("aria-expanded", "true");
+      refreshScrim();
+      loadStatus();
       return;
     }
     const approve = target.closest<HTMLButtonElement>("[data-approve]");

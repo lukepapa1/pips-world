@@ -153,7 +153,7 @@ body:not([data-tab="world"]) #plot-map {
   pointer-events: none;
 }
 
-#open-settings, #hud-inbox, .chat-fab {
+#open-traits, #hud-inbox, .chat-fab {
   width: 44px;
   height: 44px;
   display: grid;
@@ -165,7 +165,7 @@ body:not([data-tab="world"]) #plot-map {
   backdrop-filter: blur(12px);
 }
 
-#open-settings svg, #hud-inbox svg, .chat-fab svg, #tabbar svg {
+#hud-inbox svg, .chat-fab svg, #tabbar svg {
   width: 24px;
   height: 24px;
 }

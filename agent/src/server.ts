@@ -41,6 +41,7 @@ import { demoMode } from "./env.js";
 import { addSocket, broadcast, removeSocket } from "./hub.js";
 import { generateDailyDigest, resolveDigestDay } from "./digest.js";
 import { statusReport } from "./status.js";
+import { markTraitsSeen, traitsFace, traitsView } from "./traits.js";
 import { handlePush } from "./push.js";
 import { tickInProgress, runAgentTick } from "./loop.js";
 import { currentWorldState, setSeasonPreview } from "./season.js";
@@ -444,6 +445,16 @@ export function startServer(): http.Server {
     }
     if (req.method === "GET" && pathname === "/api/status") {
       sendJson(res, 200, statusReport());
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/traits") {
+      const part = new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("part");
+      sendJson(res, 200, part === "face" ? { face: traitsFace() } : traitsView());
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/traits/seen") {
+      markTraitsSeen();
+      sendJson(res, 200, { ok: true, face: traitsFace() });
       return;
     }
     if (req.method === "GET" && pathname === "/api/health") {

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MOUSE, TOUCH } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { clampToWorld, fromTemplate, sampleLand, type BuildingId } from "@pips/shared";
+import { clampToWorld, fromTemplate, sampleLand, type BuildingId, type Pictogram } from "@pips/shared";
 import { makeBuildingMesh, setCutaway, setWindowsGlow } from "./buildingMesh";
 import type { ClientState } from "../state";
 import { getState } from "../state";
@@ -19,6 +19,7 @@ import { notePip } from "../plotMap";
 export type SceneHandle = {
   sync(state: ClientState): void;
   setChat(open: boolean, reply: string | null): void;
+  setMood(pictogram: Pictogram | null): void;
   frameBuilding(id: BuildingId): void;
   dispose(): void;
 };
@@ -614,6 +615,9 @@ export function mountScene(
 
   return {
     frameBuilding,
+    setMood(pictogram) {
+      pip.setMood(pictogram);
+    },
     setChat(open, reply) {
       chatting = open;
       pip.setChatting(open);

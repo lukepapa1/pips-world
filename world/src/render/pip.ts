@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import type { Pictogram } from "@pips/shared";
+import { pictogramSvg } from "../traitsIcons";
 
 export type Pip = {
   group: THREE.Group;
@@ -9,6 +11,7 @@ export type Pip = {
   setChatting(chatting: boolean): void;
   aim(point: THREE.Vector3): void;
   setBubble(text: string | null): void;
+  setMood(pictogram: Pictogram | null): void;
   update(dt: number): void;
 };
 
@@ -135,6 +138,14 @@ export function createPip(): Pip {
   bubble.position.set(0, 1.72, 0);
   root.add(bubble);
 
+  const moodEl = document.createElement("div");
+  moodEl.className = "pip-mood";
+  moodEl.hidden = true;
+  const mood = new CSS2DObject(moodEl);
+  mood.center.set(0.5, 1);
+  mood.position.set(0, 2.18, 0);
+  root.add(mood);
+
   const from = new THREE.Vector3();
   const to = new THREE.Vector3();
   const facePoint = new THREE.Vector3();
@@ -245,6 +256,10 @@ export function createPip(): Pip {
     setBubble(text) {
       bubbleEl.hidden = !text;
       bubbleEl.textContent = text ?? "";
+    },
+    setMood(pictogram) {
+      moodEl.hidden = !pictogram;
+      moodEl.innerHTML = pictogram ? pictogramSvg(pictogram) : "";
     },
     update(dt) {
       age += dt;

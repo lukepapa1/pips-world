@@ -9,7 +9,7 @@ const sceneHost = document.getElementById("scene");
 if (!sceneHost) throw new Error("Missing #scene");
 
 let scene: SceneHandle;
-const ui = createUI(send, (visual) => scene.setChat(visual.open, visual.reply));
+const ui = createUI(send, (visual) => scene.setChat(visual.open, visual.reply), (face) => scene.setMood(face.pictogram));
 scene = mountScene(sceneHost, (action) => {
   if (action === "diary") ui.openDiary();
   if (action === "mailbox") ui.openMailbox();

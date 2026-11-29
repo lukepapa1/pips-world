@@ -31,17 +31,21 @@
     <div id="scene"></div>
     <div id="ui">
       <header id="hud">
-        <button type="button" id="open-settings" aria-label="System">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <button type="button" id="hud-inbox" aria-label="Inbox">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 6l8 7 8-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          <span id="hud-badge" class="tab-badge" hidden>0</span>
         </button>
         <div id="hud-copy">
           <p id="village-clock" hidden></p>
           <p id="season-chip"><span id="season-icon" aria-hidden="true"></span><span id="season-label">Season</span></p>
           <p id="browsing" hidden></p>
         </div>
-        <button type="button" id="hud-inbox" aria-label="Inbox">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 6l8 7 8-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <span id="hud-badge" class="tab-badge" hidden>0</span>
+        <button type="button" id="open-traits" aria-label="Pip's traits" aria-expanded="false" aria-controls="traits">
+          <span class="portrait-ring">
+            <svg class="portrait-face" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="9" fill="#f0c7a4"/><path d="M7.5 15.5c.4-6 4.2-9 8.5-9s8.1 3 8.5 9v1.5h-17z" fill="#d4653e"/><circle cx="13" cy="18.5" r="1.15" fill="#241c18"/><circle cx="19" cy="18.5" r="1.15" fill="#241c18"/></svg>
+            <span class="portrait-picto" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+          </span>
+          <span class="portrait-dot" hidden></span>
         </button>
       </header>
       <button type="button" id="status-pill">
@@ -158,22 +162,7 @@
         <div id="blueprints-body" class="panel-body"></div>
       </section>
 
-      <section id="settings" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
-        <header>
-          <div>
-            <h2 id="settings-title">System</h2>
-            <p>How Pip is set up. Nothing here can be edited.</p>
-          </div>
-          <button type="button" class="close" data-close="settings">Close</button>
-        </header>
-        <div class="panel-body">
-          <button type="button" id="pause" class="emergency" aria-pressed="false">Emergency pause</button>
-          <div id="status-body"><p>Loading status…</p></div>
-          <button type="button" id="open-blueprints" class="quiet-button">Blueprint versions</button>
-          <button type="button" id="open-digest" class="quiet-button">Open the latest digest <span id="digest-count" class="count" hidden>0</span></button>
-          <button type="button" id="logout">Log out</button>
-        </div>
-      </section>
+      <div id="traits-root"></div>
 
       <section id="growth" class="panel settings-block" aria-labelledby="growth-title" hidden>
         <header>

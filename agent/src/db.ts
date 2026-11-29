@@ -341,8 +341,47 @@ function migrate(): void {
       created_at TEXT NOT NULL,
       UNIQUE (building, slot)
     );
+
+    CREATE TABLE IF NOT EXISTS traits_history (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL UNIQUE,
+      mood REAL NOT NULL,
+      happiness REAL NOT NULL,
+      energy REAL NOT NULL,
+      curiosity REAL NOT NULL,
+      focus REAL NOT NULL,
+      confidence REAL NOT NULL,
+      connection REAL NOT NULL,
+      inspiration REAL NOT NULL,
+      reasons TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_traits_history_at ON traits_history(created_at);
+
+    CREATE TABLE IF NOT EXISTS personality_snapshots (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      curious REAL NOT NULL,
+      creative REAL NOT NULL,
+      patient REAL NOT NULL,
+      persistent REAL NOT NULL,
+      sociable REAL NOT NULL,
+      tidy REAL NOT NULL,
+      adventurous REAL NOT NULL,
+      reflective REAL NOT NULL,
+      notes TEXT NOT NULL,
+      habits TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS trait_checkins (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      tick INTEGER NOT NULL,
+      reading TEXT NOT NULL
+    );
   `);
   ensureDiaryHidden();
+  ensureDiaryTraits();
   ensureRequestShape();
   db.prepare(
     `INSERT INTO settings (key, value) VALUES ('paused', '0')
@@ -499,6 +538,15 @@ function ensureDiaryHidden(): void {
   if (!columns.some((column) => column.name === "hidden")) {
     db.exec(`ALTER TABLE diary ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
   }
+}
+
+function ensureDiaryTraits(): void {
+  const columns = db.prepare(`PRAGMA table_info(diary)`).all() as Array<{ name: string }>;
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("mood_word")) db.exec(`ALTER TABLE diary ADD COLUMN mood_word TEXT`);
+  if (!names.has("happiness")) db.exec(`ALTER TABLE diary ADD COLUMN happiness INTEGER`);
+  if (!names.has("curiosity")) db.exec(`ALTER TABLE diary ADD COLUMN curiosity INTEGER`);
+  if (!names.has("energy")) db.exec(`ALTER TABLE diary ADD COLUMN energy INTEGER`);
 }
 
 export function hideDiary(id: string): boolean {
@@ -956,9 +1004,19 @@ function persist(event: WorldEvent): void {
   switch (event.kind) {
     case "diary":
       db.prepare(
-        `INSERT INTO diary (id, day, tick, body, created_at, read_at)
-         VALUES (?, ?, ?, ?, ?, NULL)`,
-      ).run(event.payload.entryId, event.day, event.tick, event.payload.body, event.createdAt);
+        `INSERT INTO diary (id, day, tick, body, created_at, read_at, mood_word, happiness, curiosity, energy)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+      ).run(
+        event.payload.entryId,
+        event.day,
+        event.tick,
+        event.payload.body,
+        event.createdAt,
+        event.payload.moodWord ?? null,
+        event.payload.happiness ?? null,
+        event.payload.curiosity ?? null,
+        event.payload.energy ?? null,
+      );
       attachDiaryToCreations(event.tick, event.payload.entryId);
       break;
     case "journal":
