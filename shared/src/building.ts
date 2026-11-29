@@ -162,7 +162,7 @@ function windowsFor(count: number, floors: 1 | 2, door: DoorSide): BuildingBody[
     made.push({ side: door, position, floor: 1 });
   }
   if (floors === 2 && made.length < total) made.push({ side: door, position: 0, floor: 2 });
-  const others: DoorSide[] = ["left", "right", "back", "front"].filter((side) => side !== door);
+  const others = (["left", "right", "back", "front"] as DoorSide[]).filter((side) => side !== door);
   let index = 0;
   while (made.length < total && index < 12) {
     const side = others[index % others.length] ?? "left";
