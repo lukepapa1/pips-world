@@ -266,7 +266,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "save_creation",
     description:
-      "Start a creation, or save a new version of an open draft with the same type and title. You choose the subject. Files are an object of file name to text (png may be a base64 data URL). Example: save_creation(type=\"writing\", title=\"Boat note\", files={\"note.md\":\"A wide base stays up.\"}).",
+      'Start a creation, or save a new version of an open draft with the same type and title. You choose the subject. Put the text in body. files is optional, for extra files or a png. Example: save_creation(type="writing", title="Boat note", body="A wide base stays up.").',
     parameters: {
       type: "object",
       properties: {
@@ -276,14 +276,19 @@ export const PIP_TOOLS: ToolSpec[] = [
           description: "What kind of thing this is.",
         },
         title: { type: "string", description: "The title you want on it." },
+        body: {
+          type: "string",
+          description: "The text of the main file. Writing is markdown. Design and mechanic are json.",
+        },
+        filename: { type: "string", description: "Optional file name. Writing defaults to note.md." },
         files: {
           type: "object",
-          description: "File name to contents. Art is png or svg. Writing is markdown. Design and mechanic are json. A game or site is static files.",
+          description: "Optional extra files, name to text. A png may be a base64 data URL. Leave this out when body has the text.",
         },
         notes: { type: "string", description: "Why you made it, and what you learned." },
         inspired_by: { type: "string", description: "What you were looking at, if anything. Optional." },
       },
-      required: ["type", "title", "files"],
+      required: ["type", "title"],
     },
     required: ["type", "title"],
   },
@@ -599,7 +604,7 @@ export async function executeTool(
     case "search_notes":
       return searchNotes(args.topic);
     case "save_creation":
-      return runSaveCreation(args, tick);
+      return withExample("save_creation", args, runSaveCreation(args, tick));
     case "list_creations":
       return { result: listCreations(args.filter), kind: null };
     case "open_creation":

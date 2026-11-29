@@ -12,6 +12,10 @@ COPY world/package.json ./world/package.json
 COPY shared/package.json ./shared/package.json
 RUN npm ci
 
+# Chromium draws blueprint previews. A small /dev/shm is handled at launch, and the server draws a simple picture if the browser cannot start.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx playwright install --with-deps chromium
+
 COPY . .
 RUN npm run build
 

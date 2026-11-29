@@ -1,4 +1,5 @@
 import { BUILDINGS, isBlueprintName, resolveSpec, validateBlueprint, WORLD_RADIUS, type BlueprintSpec, type PathPoint } from "@pips/shared";
+import { renderBlueprintPng } from "./previewPng.js";
 import { ownerDate } from "./clock.js";
 import {
   archiveLiveBlueprint,
@@ -191,8 +192,8 @@ export async function previewBlueprint(name: string, tick: number): Promise<Tool
     png = await captureBlueprint(port, name);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Preview failed.";
-    console.error(`Blueprint preview failed: ${message}`);
-    return { result: "The preview could not be drawn. Try again in a moment.", kind: null };
+    console.error(`Blueprint preview browser failed: ${message}`);
+    png = renderBlueprintPng(resolveSpec(row.spec));
   }
   store.counts[name] = used + 1;
   setSetting(PREVIEW_KEY, JSON.stringify(store));

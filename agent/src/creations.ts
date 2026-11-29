@@ -169,7 +169,7 @@ export function filesFrom(type: CreationType, value: unknown): StoredFile[] | st
     return "files need to be an object of file name to contents.";
   }
   const entries = Object.entries(record as Record<string, unknown>);
-  if (entries.length === 0) return "A creation needs at least one file.";
+  if (entries.length === 0) return "A creation needs text in body, or one file in files.";
   if (entries.length > MAX_FILES) return `A version can hold ${MAX_FILES} files.`;
   const files: StoredFile[] = [];
   for (const [name, content] of entries) {

@@ -3,7 +3,9 @@ import type { ToolSpec } from "./llm.js";
 const EXAMPLES: Record<string, string> = {
   build: 'build(action="add", type="garden_bed", x=1, z=1)',
   design_blueprint:
-    'design_blueprint(name="stone_seat", spec={"primitives":[{"shape":"box","size":[1,0.4,0.5],"position":[0,0.2,0],"rotation":[0,0,0],"colour":"#8d8680"}]})',
+    'design_blueprint(name="stone_seat", spec_json="{\\"primitives\\":[{\\"shape\\":\\"box\\",\\"size\\":[1,0.4,0.5],\\"position\\":[0,0.2,0],\\"rotation\\":[0,0,0],\\"colour\\":\\"#8d8680\\"}]}")',
+  save_creation: 'save_creation(type="writing", title="Boat note", body="A wide base stays up.")',
+  preview_blueprint: 'preview_blueprint(name="stone_seat")',
   report_problem: 'report_problem(tool="build", what_happened="build failed twice after the example call.")',
 };
 
@@ -126,6 +128,22 @@ function coercePrimitive(value: unknown): unknown {
   return next;
 }
 
+function specHasBody(value: unknown): boolean {
+  const record = asRecord(value);
+  if (!record) return false;
+  if (Array.isArray(record.primitives) && record.primitives.length > 0) return true;
+  if (record.kind === "building") return true;
+  if (record.building && typeof record.building === "object") return true;
+  return false;
+}
+
+function creationFilename(type: string): string {
+  if (type === "art") return "sketch.svg";
+  if (type === "design" || type === "mechanic") return "design.json";
+  if (type === "game" || type === "site") return "index.html";
+  return "note.md";
+}
+
 function coerceSpec(value: unknown): unknown {
   let spec = value;
   if (typeof spec === "string") {
@@ -165,8 +183,26 @@ export function normalizeToolArgs(spec: ToolSpec, args: Record<string, unknown>)
     if (rotation !== null) next = { ...next, rotation };
   }
   if (spec.name === "design_blueprint") {
-    const raw = next.spec !== undefined ? next.spec : next.spec_json;
+    const filled = specHasBody(next.spec) ? next.spec : undefined;
+    const raw = filled !== undefined ? filled : (next.spec_json ?? next.spec);
     if (raw !== undefined) next = { ...next, spec: coerceSpec(raw) };
+  }
+  if (spec.name === "save_creation") {
+    const files = asRecord(next.files);
+    const empty = !files || Object.keys(files).length === 0;
+    const body =
+      typeof next.body === "string"
+        ? next.body
+        : typeof next.text === "string"
+          ? next.text
+          : typeof next.markdown === "string"
+            ? next.markdown
+            : "";
+    if (empty && body.trim()) {
+      const type = typeof next.type === "string" ? next.type : "writing";
+      const named = typeof next.filename === "string" ? next.filename.trim() : "";
+      next = { ...next, files: { [named || creationFilename(type)]: body } };
+    }
   }
   if (spec.name === "lay_path" && Array.isArray(next.points)) {
     next = {

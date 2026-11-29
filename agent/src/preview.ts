@@ -92,7 +92,10 @@ export function previewHtml(): string {
 
 export async function captureBlueprint(port: number, name: string): Promise<Buffer> {
   const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-gpu"],
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
     await page.goto(`http://127.0.0.1:${port}/blueprint-preview?name=${encodeURIComponent(name)}`, {

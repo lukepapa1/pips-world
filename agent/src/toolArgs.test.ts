@@ -31,6 +31,8 @@ test("build and design accept the shapes the model returned, plus the aliases", 
   process.env.DATA_DIR = dir;
   process.env.DAILY_BUILD_CAP = "20";
   delete process.env.BLUEPRINT_APPROVAL;
+  delete process.env.NTFY_TOPIC;
+  delete process.env.VAPID_PRIVATE_KEY;
   const db = await import("./db.js");
   const tools = await import("./tools.js");
   const args = await import("./toolArgs.js");
@@ -72,6 +74,12 @@ test("build and design accept the shapes the model returned, plus the aliases", 
   ].join("\n");
   const fromJson = await run(tools, args, design, { name: "low_wall", spec_json: fenced }, flags);
   assert.match(fromJson.result, /low_wall version \d+ is live/);
+
+  const emptySpec =
+    '{"name":"hedge_seat","spec":{},"why":"Create a simple gray stone seat using a box primitive.","spec_json":"{\\"primitives\\":[{\\"shape\\":\\"box\\",\\"size\\":[1,0.4,0.5],\\"position\\":[0,0.2,0],\\"rotation\\":[0,0,0],\\"colour\\":\\"#8d8680\\"}]}"}';
+  const fromEmpty = await run(tools, args, design, emptySpec, flags);
+  assert.match(fromEmpty.result, /hedge_seat version \d+ is live/);
+  console.log(`design_blueprint empty spec + spec_json: ${fromEmpty.result}`);
 
   const missing = args.acceptToolCall(build, { action: "add", type: "garden_bed" });
   assert.ok("error" in missing);
@@ -166,6 +174,158 @@ test("build and design accept the shapes the model returned, plus the aliases", 
     flags,
   );
   assert.match(again.result, /already on display/);
+
+  const shapes: { name: string; raw: string; expect: RegExp }[] = [
+    { name: "move_to", raw: '{"place":"library"}', expect: /Library/ },
+    { name: "write_diary", raw: '{"text":"The path is well-worn."}', expect: /Diary saved/ },
+    { name: "write_journal", raw: '{"text":"A quiet day."}', expect: /Journal saved/ },
+    { name: "update_identity", raw: '{"text":"I live in a small village."}', expect: /Identity file replaced/ },
+    { name: "update_interests", raw: '{"text":"Paper boats."}', expect: /Interests file replaced/ },
+    { name: "lay_path", raw: '{"name":"lane","points":[{"x":0,"z":0},{"x":2,"z":1}]}', expect: /Path lane has 2 points/ },
+    {
+      name: "start_study",
+      raw: '{"planned_ticks":2,"topic":"clouds","why":"I want to see how they form."}',
+      expect: /Study .+ is open/,
+    },
+    { name: "save_note", raw: '{"topic":"clouds","text":"A wide base stays up."}', expect: /Note saved under clouds/ },
+    { name: "search_notes", raw: '{"topic":"clouds"}', expect: /clouds/ },
+    { name: "list_creations", raw: '{"filter":""}', expect: /Red square|No creations/ },
+    { name: "explore", raw: '{"plot":"0,1"}', expect: /Walking to the edge/ },
+    { name: "propose_expansion", raw: '{"plot":"1,1","reason":"The rocks are the next edge."}', expect: /Filed for the owner/ },
+    {
+      name: "propose_mechanic",
+      raw: '{"title":"Swinging Gate","detail":"A gate that swings when nudged."}',
+      expect: /Filed for the owner/,
+    },
+    {
+      name: "report_problem",
+      raw: '{"what_happened":"preview failed twice after the example.","tool":"preview_blueprint"}',
+      expect: /Tool problem: preview_blueprint/,
+    },
+    { name: "design_building", raw: '{"name":"gate_cottage","template":"cottage"}', expect: /gate_cottage version 1 is live/ },
+  ];
+  let studyResult = "";
+  for (const shape of shapes) {
+    const spec = tools.PIP_TOOLS.find((tool) => tool.name === shape.name);
+    assert.ok(spec, shape.name);
+    const outcome = await run(tools, args, spec, shape.raw, flags);
+    assert.match(outcome.result, shape.expect, `${shape.name}: ${outcome.result}`);
+    if (shape.name === "start_study") studyResult = outcome.result;
+  }
+
+  const parsedOnly = [
+    ["web_search", '{"query":"low poly village trees"}', "query"],
+    ["read_page", '{"url":"https://example.com"}', "url"],
+    ["view_image", '{"url":"https://example.com/pic.png"}', "url"],
+  ] as const;
+  for (const [name, raw, key] of parsedOnly) {
+    const spec = tools.PIP_TOOLS.find((tool) => tool.name === name);
+    assert.ok(spec);
+    const accepted = args.acceptToolCall(spec, raw);
+    assert.equal("error" in accepted, false);
+    if (!("error" in accepted)) assert.equal(typeof accepted.args[key], "string");
+  }
+
+  const study = await run(
+    tools,
+    args,
+    tools.PIP_TOOLS.find((tool) => tool.name === "continue_study")!,
+    '{"notes":"Continuing the study.","id":"study-1"}',
+    flags,
+  );
+  assert.match(study.result, /No study with that id/);
+  const studyId = studyResult.match(/Study (\S+) is open/)?.[1];
+  assert.ok(studyId, studyResult);
+  const continued = await tools.executeTool("continue_study", { id: studyId, notes: "They pile up." }, 1, flags);
+  assert.match(continued.result, /Study/);
+  const ended = await tools.executeTool("end_study", { id: studyId, summary: "Clouds pile up." }, 1, flags);
+  assert.match(ended.result, /closed/);
+  const missingStudy = await tools.executeTool(
+    "end_study",
+    { id: "study-1", summary: "Done." },
+    1,
+    flags,
+  );
+  assert.match(missingStudy.result, /No study with that id/);
+
+  const save = tools.PIP_TOOLS.find((tool) => tool.name === "save_creation");
+  assert.ok(save);
+  const written = await run(
+    tools,
+    args,
+    save,
+    { type: "writing", title: "Boat note", body: "A wide base stays up." },
+    flags,
+  );
+  assert.match(written.result, /Creation [0-9a-f]{12}/);
+  const writingId = written.result.match(/Creation ([0-9a-f]{12})/)?.[1] ?? "";
+  const openedCreation = await tools.executeTool("open_creation", { id: writingId }, 1, flags);
+  assert.match(openedCreation.result, /Boat note/);
+  const missingCreation = await tools.executeTool("open_creation", { id: "abc123" }, 1, flags);
+  assert.match(missingCreation.result, /No creation/);
+  const finishedWriting = await tools.executeTool("finish_creation", { id: writingId }, 1, flags);
+  assert.match(finishedWriting.result, /finished|Finished|gallery/i);
+  const emptyFiles = await tools.executeTool(
+    "save_creation",
+    { type: "writing", title: "Boat note", files: {} },
+    1,
+    flags,
+  );
+  assert.match(emptyFiles.result, /body/);
+  assert.match(emptyFiles.result, /Example:/);
+
+  const previousPort = process.env.PORT;
+  process.env.PORT = "9";
+  const preview = tools.PIP_TOOLS.find((tool) => tool.name === "preview_blueprint");
+  assert.ok(preview);
+  const drawn = await run(tools, args, preview, '{"name":"hedge_seat"}', flags);
+  assert.match(drawn.result, /Preview of hedge_seat/);
+  assert.equal(drawn.image?.mediaType, "image/png");
+  const png = Buffer.from(drawn.image?.data ?? "", "base64");
+  assert.equal(png[0], 0x89);
+  assert.equal(png[1], 0x50);
+  console.log(`preview_blueprint: ${drawn.result} (${png.length} bytes)`);
+  if (previousPort === undefined) delete process.env.PORT;
+  else process.env.PORT = previousPort;
+
+  const http = await import("node:http");
+  const { captureBlueprint, servePreview } = await import("./preview.js");
+  const seat = {
+    primitives: [
+      {
+        shape: "box" as const,
+        size: [1, 0.4, 0.5] as [number, number, number],
+        position: [0, 0.2, 0] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        colour: "#8d8680",
+      },
+    ],
+  };
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (servePreview(req, res, url.pathname)) return;
+    if (url.pathname === "/api/blueprint-spec") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ spec: seat }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  const port = await new Promise<number>((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(typeof address === "object" && address ? address.port : 0);
+    });
+  });
+  try {
+    const shot = await captureBlueprint(port, "hedge_seat");
+    assert.equal(shot[0], 0x89);
+    assert.ok(shot.length > 1000);
+    console.log(`preview browser: ${shot.length} bytes`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 
   const notice = loop.toolFixNotice();
   assert.equal(notice, "The build and design tools had a bug that has now been fixed. You can try them again.");
