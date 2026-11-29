@@ -1,0 +1,12 @@
+{
+  "failures": [],
+  "buildings": [
+    "home",
+    "library",
+    "studio",
+    "gallery",
+    "mailbox",
+    "workshop",
+    "barn"
+  ]
+}
