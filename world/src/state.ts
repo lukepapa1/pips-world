@@ -220,9 +220,18 @@ export function applyEvent(event: WorldEvent): void {
           id: event.payload.requestId,
           title: event.payload.title,
           body: event.payload.body,
-          status: "pending",
+          status: "waiting",
           createdAt: event.createdAt,
           decidedAt: null,
+          ownerNote: "",
+          deliveredAt: null,
+          acknowledgedAt: null,
+          effect: "",
+          kind: event.payload.kind ?? "request",
+          blocks: event.payload.blocks ?? "",
+          whileWaiting: event.payload.whileWaiting ?? "",
+          target: event.payload.target ?? "",
+          remindedAt: null,
         },
         ...requests.filter((request) => request.id !== event.payload.requestId),
       ];
@@ -231,6 +240,19 @@ export function applyEvent(event: WorldEvent): void {
       requests = requests.map((request) =>
         request.id === event.payload.requestId
           ? { ...request, status: event.payload.decision, decidedAt: event.createdAt }
+          : request,
+      );
+      break;
+    case "request_decided":
+      requests = requests.map((request) =>
+        request.id === event.payload.requestId
+          ? {
+              ...request,
+              status: event.payload.decision,
+              decidedAt: event.createdAt,
+              ownerNote: event.payload.note,
+              effect: event.payload.effect,
+            }
           : request,
       );
       break;
@@ -271,6 +293,10 @@ export function applyEvent(event: WorldEvent): void {
     day: event.tick >= state.tick ? event.day : state.day,
     connected: true,
   });
+}
+
+export function setRequests(requests: ClientState["requests"]): void {
+  commit({ ...state, requests, placement: "none" });
 }
 
 export function setWorldState(world: WorldState): void {
@@ -321,7 +347,7 @@ export function unreadDigestCount(current: ClientState = state): number {
 
 export function pendingRequestCount(current: ClientState = state): number {
   return current.requests.reduce(
-    (count, request) => count + (request.status === "pending" ? 1 : 0),
+    (count, request) => count + (request.status === "waiting" ? 1 : 0),
     0,
   );
 }

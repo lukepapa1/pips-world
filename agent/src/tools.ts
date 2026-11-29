@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { BUILDING_NAMES, fromTemplate, isBuildingId, isBuildingTemplate, settleBuilding, villageBuilding, type BrowseTool, type BuildingBody, type WorldEvent } from "@pips/shared";
-import { lastMoveTarget, latestToolRaw, listDisplays, listRequests, liveBlueprint, makeEvent, recallWithin, recentDiary, rememberIdentity, rememberRecall, saveDisplay, saveEvents } from "./db.js";
+import { lastMoveTarget, latestToolRaw, listDisplays, liveBlueprint, makeEvent, recallWithin, recentDiary, rememberIdentity, rememberRecall, saveDisplay, saveEvents } from "./db.js";
 import { nearDuplicate, noteDuplicate } from "./duplicates.js";
+import { acknowledgeDecision, fileRequest, myRequestsText } from "./requests.js";
 import { broadcast } from "./hub.js";
 import type { LookImage, ToolSpec } from "./llm.js";
 import { readMemory, writeMemory } from "./memory.js";
@@ -336,6 +337,8 @@ export const PIP_TOOLS: ToolSpec[] = [
       properties: {
         plot: { type: "string", description: "Grid of the mist plot, such as two numbers separated by a comma." },
         reason: { type: "string", description: "Why you want to go there." },
+        blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
+        while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
       },
       required: ["plot", "reason"],
     },
@@ -356,16 +359,54 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "propose_mechanic",
     description:
-      "Ask the owner to approve a mechanic. Say what it is. A near-duplicate of one already filed is returned instead. Example: propose_mechanic(title=\"A small bell\", detail=\"A bell by the gate.\").",
+      "Ask the owner to approve a mechanic. Say what it is. A similar request already waiting is returned instead. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: propose_mechanic(title=\"A small bell\", detail=\"A bell by the gate.\").",
     parameters: {
       type: "object",
       properties: {
         title: { type: "string", description: "Short name for the mechanic." },
         detail: { type: "string", description: "What you want considered." },
+        blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
+        while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
       },
       required: ["title", "detail"],
     },
     required: ["title", "detail"],
+  },
+  {
+    name: "request",
+    description:
+      "Ask the owner for something you cannot do yourself. Say what you need. A similar request already waiting is returned with its age. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: request(title=\"A public page\", detail=\"I would like this note to be public.\").",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short name for the request." },
+        detail: { type: "string", description: "What you want considered." },
+        blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
+        while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
+      },
+      required: ["title", "detail"],
+    },
+    required: ["title", "detail"],
+  },
+  {
+    name: "my_requests",
+    description: "List your requests and whether each is waiting, approved, denied, or expired. Example: my_requests().",
+    parameters: { type: "object", properties: {} },
+    required: [],
+  },
+  {
+    name: "acknowledge_decision",
+    description:
+      "Acknowledge one decision from Answers to your requests, once. id is the request id. plan is what you will do next, in your own words. Example: acknowledge_decision(id=\"request-id\", plan=\"I will keep drawing the bridge.\").",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Request id from Answers to your requests." },
+        plan: { type: "string", description: "What you will do next." },
+      },
+      required: ["id", "plan"],
+    },
+    required: ["id", "plan"],
   },
   {
     name: "design_building",
@@ -522,14 +563,8 @@ function reportProblem(args: Record<string, unknown>, tick: number): ToolOutcome
   const body = [what.slice(0, 800), raw ? `Logged call: ${raw}` : "No logged call for that tool."]
     .join("\n\n")
     .slice(0, 2000);
-  publish(
-    makeEvent<Extract<WorldEvent, { kind: "request" }>>(
-      "request",
-      { requestId: randomUUID(), title: `Tool problem: ${tool}`.slice(0, 120), body },
-      tick,
-    ),
-  );
-  return { result: `Filed for the owner: Tool problem: ${tool}.`, kind: "request" };
+  const filed = fileRequest({ tick, title: `Tool problem: ${tool}`.slice(0, 120), body, kind: "problem" });
+  return { result: filed.result, kind: filed.ok ? "request" : null };
 }
 
 function publish(event: WorldEvent): void {
@@ -619,6 +654,15 @@ export async function executeTool(
       return reportProblem(args, tick);
     case "propose_mechanic":
       return propose("Mechanic", args, tick);
+    case "request":
+      return propose("Request", args, tick);
+    case "my_requests":
+      return { result: myRequestsText(), kind: null };
+    case "acknowledge_decision":
+      return {
+        result: acknowledgeDecision(typeof args.id === "string" ? args.id : "", typeof args.plan === "string" ? args.plan : ""),
+        kind: null,
+      };
     default:
       return { result: "Unknown tool.", kind: null };
   }
@@ -866,26 +910,20 @@ function pageKey(url: string): string {
   return bare.endsWith("/") ? bare.slice(0, -1) : bare;
 }
 
-function propose(kind: "Expansion" | "Mechanic", args: Record<string, unknown>, tick: number): ToolOutcome {
+function propose(kind: "Mechanic" | "Request", args: Record<string, unknown>, tick: number): ToolOutcome {
   const title = typeof args.title === "string" ? args.title.trim() : "";
   const detail = typeof args.detail === "string" ? args.detail.trim() : "";
   if (!title) return { result: "A title is needed.", kind: null };
   if (!detail) return { result: "Say what you want considered.", kind: null };
-  const label = `${kind}: ${title}`;
-  const same = listRequests().find((request) => nearDuplicate(request.title, label) || nearDuplicate(request.title, title));
-  if (same) {
-    noteDuplicate();
-    return {
-      result: `Request ${same.id} already covers this (${same.status}): ${same.title}. ${same.body}`,
-      kind: null,
-    };
-  }
-  publish(
-    makeEvent<Extract<WorldEvent, { kind: "request" }>>(
-      "request",
-      { requestId: randomUUID(), title: label.slice(0, 120), body: detail.slice(0, 2000) },
-      tick,
-    ),
-  );
-  return { result: `Filed for the owner: ${label}.`, kind: "request" };
+  const label = kind === "Request" ? title : `${kind}: ${title}`;
+  const filed = fileRequest({
+    tick,
+    title: label,
+    body: detail,
+    kind: kind === "Mechanic" ? "mechanic" : "request",
+    blocks: typeof args.blocks === "string" ? args.blocks : "",
+    whileWaiting: typeof args.while_waiting === "string" ? args.while_waiting : "",
+  });
+  if (!filed.ok && filed.result.includes("already waiting")) noteDuplicate();
+  return { result: filed.result, kind: filed.ok ? "request" : null };
 }

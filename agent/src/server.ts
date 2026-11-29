@@ -47,7 +47,8 @@ import { tickInProgress, runAgentTick } from "./loop.js";
 import { currentWorldState, setSeasonPreview } from "./season.js";
 import { overviewPayload, publicOverviewEnabled } from "./overview.js";
 import { currentTick } from "./tickState.js";
-import { applyExpansionDecision, expansionBlock } from "./plots.js";
+import { expansionBlock } from "./plots.js";
+import { settleRequest } from "./requests.js";
 import { endStudy, growthView, setAwakeHours, setPace, setReadCap } from "./growth.js";
 import {
   archiveCreation,
@@ -122,6 +123,7 @@ function parseClientMessage(raw: string): ClientMessage | null {
     favourite?: unknown;
     enabled?: unknown;
     megabytes?: unknown;
+    note?: unknown;
   };
   if (message.type === "hide_diary" && typeof message.id === "string" && message.id.trim()) {
     return { type: "hide_diary", id: message.id };
@@ -187,6 +189,7 @@ function parseClientMessage(raw: string): ClientMessage | null {
       type: "decide_request",
       requestId: message.requestId,
       decision: message.decision,
+      note: typeof message.note === "string" ? message.note.slice(0, 200) : "",
     };
   }
   return null;
@@ -660,6 +663,16 @@ export function startServer(): http.Server {
             ? rollbackBlueprint(message.name, message.version, tick)
             : approveBlueprint(message.name, message.version, tick);
         if (error) socket.send(JSON.stringify({ type: "error", message: error }));
+        else if (message.type === "approve_blueprint") {
+          const target = `${message.name}@${message.version}`;
+          const linked = listRequests().find((row) => row.status === "waiting" && row.target === target);
+          if (linked) {
+            const event = decideRequest(linked.id, "approved", tick, {
+              effect: `${message.name} version ${message.version} is live.`,
+            });
+            if (event) broadcast({ type: "event", event });
+          }
+        }
         return;
       }
       if (message.type === "set_paused") {
@@ -676,18 +689,17 @@ export function startServer(): http.Server {
         socket.send(JSON.stringify({ type: "error", message: blocked }));
         return;
       }
-      const event = decideRequest(message.requestId, message.decision, tick);
+      const event = settleRequest(message.requestId, message.decision, tick, message.note ?? "");
       if (!event) {
         socket.send(
           JSON.stringify({
             type: "error",
-            message: "That request is no longer pending.",
+            message: "That request is no longer waiting.",
           }),
         );
         return;
       }
       broadcast({ type: "event", event });
-      applyExpansionDecision(message.requestId, message.decision, tick);
       console.log(`Request ${message.decision}: ${message.requestId}`);
     });
 

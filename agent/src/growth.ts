@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import type { GrowthPace, GrowthSlot, GrowthView } from "@pips/shared";
 import { readClockConfig, type ClockConfig } from "./clock.js";
 import { nearDuplicate, noteDuplicate } from "./duplicates.js";
+import { hasWaiting, isParked } from "./requests.js";
 import {
   activeStudyCount,
   browseQueriesSince,
@@ -11,7 +12,6 @@ import {
   insertNote,
   insertStudy,
   listCreationRows,
-  listRequests,
   listStudies,
   markNotesPrompted,
   noteTopicsSince,
@@ -364,7 +364,7 @@ export function growthContext(morning: boolean): string {
     lines.push("No study is open.");
   } else {
     lines.push("Open studies. Suggested next step: continue from what you already learned, or end the study. The next step is yours.");
-    for (const study of studies) {
+    for (const study of studies.filter((row) => !isParked(row.topic))) {
       const learned = study.notes ? clip(study.notes, 800) : "Nothing written down yet.";
       lines.push(
         `- ${study.id}: ${study.topic}. Why: ${study.why}. Learned so far: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}.`,
@@ -377,11 +377,12 @@ export function growthContext(morning: boolean): string {
     }
   }
   const revisit = takeRevisits();
+  if (hasWaiting()) lines.push(openOptions(studies, revisit));
   if (revisit.length > 0) {
     lines.push("These notes have been quiet for 7 days. Revisit or extend one if you still care. Leaving them is fine.");
     for (const note of revisit) lines.push(noteLine(note));
   }
-  const recent = recentTopics();
+  const recent = recentTopics().filter((topic) => !isParked(topic));
   if (recent.length > 0) {
     lines.push(`Topics from the last 24 hours: ${recent.join("; ")}.`);
     lines.push("Go deeper on one of these, or try something you have not touched. Do not repeat a skim of the same topic.");
@@ -391,19 +392,36 @@ export function growthContext(morning: boolean): string {
 
 function waitingLines(): string[] {
   const lines: string[] = [];
-  for (const study of listStudies().filter((row) => row.status === "active")) {
+  for (const study of listStudies().filter((row) => row.status === "active" && !isParked(row.topic))) {
     lines.push(`- Study ${study.id}: ${study.topic}. ${study.ticksDone} of ${study.plannedTicks} ticks noted.`);
   }
-  for (const creation of listCreationRows().filter((row) => row.status === "draft" && !row.archived)) {
+  for (const creation of listCreationRows().filter((row) => row.status === "draft" && !row.archived && !isParked(row.title))) {
     lines.push(`- Draft creation ${creation.id}: ${creation.title}.`);
   }
-  for (const request of listRequests()) {
-    if (request.status === "pending") lines.push(`- Wish waiting: ${request.title}.`);
-    if (request.status === "approved" && /^(expansion|mechanic):/i.test(request.title)) {
-      lines.push(`- Approved and waiting: ${request.title}.`);
-    }
-  }
   return lines;
+}
+
+function openOptions(studies: { topic: string }[], notes: { topic: string }[]): string {
+  const options: string[] = [];
+  for (const study of studies) {
+    if (!isParked(study.topic)) options.push(`Active study: ${study.topic}.`);
+  }
+  for (const note of notes) {
+    if (!isParked(note.topic)) options.push(`Note to revisit: ${note.topic}.`);
+  }
+  for (const creation of listCreationRows().filter((row) => row.status === "draft" && !row.archived && !isParked(row.title))) {
+    options.push(`Draft creation: ${creation.title}.`);
+  }
+  const fillers = [
+    "Free exploration of land that is already open.",
+    "Walk to a place in the village.",
+    "Look at something you have already made.",
+  ];
+  for (const filler of fillers) {
+    if (options.length >= 3) break;
+    options.push(filler);
+  }
+  return ["Other things to do while a request waits:", ...options.slice(0, 6).map((line) => `- ${line}`)].join("\n");
 }
 
 function noteLine(note: NoteRow): string {
@@ -413,7 +431,7 @@ function noteLine(note: NoteRow): string {
 
 function takeRevisits(): NoteRow[] {
   const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const rows = staleNotes(week, week);
+  const rows = staleNotes(week, week).filter((note) => !isParked(note.topic));
   if (rows.length > 0) markNotesPrompted(rows.map((row) => row.id), new Date().toISOString());
   return rows;
 }

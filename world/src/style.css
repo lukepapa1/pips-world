@@ -542,7 +542,15 @@ button:disabled {
 .request .status { margin-left: auto; }
 .request.approved .status { color: var(--moss-deep); }
 .request.denied .status { color: var(--clay); }
-.request.pending .status { color: #8a5a2a; }
+.request.pending .status, .request.waiting .status { color: #8a5a2a; }
+.request.expired .status { color: var(--muted); }
+.inbox-note { display: block; margin-top: 8px; }
+.inbox-note input { width: 100%; margin-top: 4px; }
+.row-actions.quick { flex-wrap: wrap; }
+.row-actions .danger { background: var(--clay); }
+.receipts { display: flex; gap: 10px; margin: 8px 0 0; color: var(--muted); }
+.receipts .done { color: var(--moss); }
+.reminder { color: #8a5a2a; }
 
 .row-actions {
   display: flex;

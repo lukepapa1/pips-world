@@ -75,6 +75,8 @@ function eventLine(event: WorldEvent): string | null {
       return `Opened a request titled “${event.payload.title}”: ${event.payload.body}`;
     case "request_decision":
       return `Request “${event.payload.title}” was ${event.payload.decision}.`;
+    case "request_decided":
+      return `Request “${event.payload.title}” was ${event.payload.decision}. ${event.payload.effect}`.trim();
     case "season_change":
       return `The season became ${event.payload.to}.`;
     case "build": {
@@ -111,7 +113,7 @@ function sourceNotes(day: number): string {
     .filter((line): line is string => Boolean(line))
     .slice(0, 80);
   const projects = readMemory("projects.md").trim();
-  const open = listRequests().filter((request) => request.status === "pending");
+  const open = listRequests().filter((request) => request.status === "waiting");
   return [
     `Day ${day}.`,
     "",

@@ -26,6 +26,7 @@ import {
   setConnected,
   setPaths,
   setPlots,
+  setRequests,
   setWorldObjects,
   setWorldState,
   upsertDigest,
@@ -107,6 +108,10 @@ export function connect(): void {
     }
     if (message.type === "creations") {
       setCreations(message.creations);
+      return;
+    }
+    if (message.type === "requests") {
+      setRequests(message.requests);
       return;
     }
     if (message.type === "plots") {

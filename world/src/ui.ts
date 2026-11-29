@@ -133,7 +133,7 @@ function villageDayLabel(iso: string): string {
 function requestMarkup(requests: RequestRow[]): string {
   if (requests.length === 0) return `<p class="empty">No requests yet.</p>`;
   const sorted = [...requests].sort((a, b) => {
-    const rank = (status: RequestRow["status"]) => (status === "pending" ? 0 : 1);
+    const rank = (status: RequestRow["status"]) => (status === "waiting" ? 0 : 1);
     const byStatus = rank(a.status) - rank(b.status);
     if (byStatus !== 0) return byStatus;
     return b.createdAt.localeCompare(a.createdAt);
@@ -141,9 +141,9 @@ function requestMarkup(requests: RequestRow[]): string {
   return sorted
     .map((request) => {
       const label =
-        request.status === "approved" ? "Approved" : request.status === "denied" ? "Denied" : "Pending";
+        request.status === "approved" ? "Approved" : request.status === "denied" ? "Denied" : request.status === "expired" ? "Expired" : "Waiting";
       const actions =
-        request.status === "pending"
+        request.status === "waiting"
           ? `<div class="row-actions">
               <button type="button" data-decision="approved" data-id="${esc(request.id)}">Approve</button>
               <button type="button" class="ghost" data-decision="denied" data-id="${esc(request.id)}">Deny</button>
@@ -1221,7 +1221,9 @@ export function createUI(
     const requestId = button.dataset.id;
     const decision = button.dataset.decision;
     if (!requestId || (decision !== "approved" && decision !== "denied")) return;
-    if (!send({ type: "decide_request", requestId, decision })) {
+    const typed = mailboxBody.querySelector<HTMLInputElement>(`[data-note-for="${CSS.escape(requestId)}"]`)?.value ?? "";
+    const note = (button.dataset.note || typed).trim().slice(0, 200);
+    if (!send({ type: "decide_request", requestId, decision, note })) {
       showToast("Not connected.");
       return;
     }

@@ -108,9 +108,25 @@ function migrate(): void {
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       body TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied')),
+      status TEXT NOT NULL CHECK (status IN ('waiting', 'approved', 'denied', 'expired')),
       created_at TEXT NOT NULL,
-      decided_at TEXT
+      decided_at TEXT,
+      owner_note TEXT NOT NULL DEFAULT '',
+      delivered_at TEXT,
+      acknowledged_at TEXT,
+      effect TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'request',
+      blocks TEXT NOT NULL DEFAULT '',
+      while_waiting TEXT NOT NULL DEFAULT '',
+      target TEXT NOT NULL DEFAULT '',
+      reminded_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS tick_context_log (
+      id TEXT PRIMARY KEY,
+      tick INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      decisions TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS settings (
@@ -318,6 +334,7 @@ function migrate(): void {
     );
   `);
   ensureDiaryHidden();
+  ensureRequestShape();
   db.prepare(
     `INSERT INTO settings (key, value) VALUES ('paused', '0')
      ON CONFLICT(key) DO NOTHING`,
@@ -341,17 +358,53 @@ function migrate(): void {
   ).run();
 }
 
+function ensureRequestShape(): void {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'`).get() as
+    | { sql: string }
+    | undefined;
+  if (!row || row.sql.includes("'waiting'")) return;
+  const tx = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE requests_next (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('waiting', 'approved', 'denied', 'expired')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        owner_note TEXT NOT NULL DEFAULT '',
+        delivered_at TEXT,
+        acknowledged_at TEXT,
+        effect TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'request',
+        blocks TEXT NOT NULL DEFAULT '',
+        while_waiting TEXT NOT NULL DEFAULT '',
+        target TEXT NOT NULL DEFAULT '',
+        reminded_at TEXT
+      );
+      INSERT INTO requests_next (id, title, body, status, created_at, decided_at)
+        SELECT id, title, body,
+          CASE status WHEN 'pending' THEN 'waiting' ELSE status END,
+          created_at, decided_at
+        FROM requests;
+      DROP TABLE requests;
+      ALTER TABLE requests_next RENAME TO requests;
+    `);
+  });
+  tx();
+}
+
 function widenEventKinds(): void {
   const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'`).get() as
     | { sql: string }
     | undefined;
-  if (!row || row.sql.includes("'plot'")) return;
+  if (!row || row.sql.includes("'request_decided'")) return;
   const tx = db.transaction(() => {
     db.exec(`
       CREATE TABLE events_next (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL CHECK (kind IN (
-          'move', 'diary', 'journal', 'request', 'request_decision', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot'
+          'move', 'diary', 'journal', 'request', 'request_decision', 'request_decided', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot'
         )),
         tick INTEGER NOT NULL,
         day INTEGER NOT NULL,
@@ -664,35 +717,110 @@ export function listJournal(): JournalRow[] {
   }));
 }
 
-export function listRequests(): RequestRow[] {
-  const rows = db
-    .prepare(
-      `SELECT id, title, body, status, created_at, decided_at FROM requests
-       ORDER BY created_at DESC`,
-    )
-    .all() as Array<{
-    id: string;
-    title: string;
-    body: string;
-    status: RequestRow["status"];
-    created_at: string;
-    decided_at: string | null;
-  }>;
-  return rows.map((row) => ({
+type RequestSql = {
+  id: string;
+  title: string;
+  body: string;
+  status: string;
+  created_at: string;
+  decided_at: string | null;
+  owner_note: string | null;
+  delivered_at: string | null;
+  acknowledged_at: string | null;
+  effect: string | null;
+  kind: string | null;
+  blocks: string | null;
+  while_waiting: string | null;
+  target: string | null;
+  reminded_at: string | null;
+};
+
+function mapRequest(row: RequestSql): RequestRow {
+  const status = row.status === "pending" ? "waiting" : row.status;
+  return {
     id: row.id,
     title: row.title,
     body: row.body,
-    status: row.status,
+    status: status === "approved" || status === "denied" || status === "expired" ? status : "waiting",
     createdAt: row.created_at,
     decidedAt: row.decided_at,
-  }));
+    ownerNote: row.owner_note ?? "",
+    deliveredAt: row.delivered_at,
+    acknowledgedAt: row.acknowledged_at,
+    effect: row.effect ?? "",
+    kind: row.kind ?? "request",
+    blocks: row.blocks ?? "",
+    whileWaiting: row.while_waiting ?? "",
+    target: row.target ?? "",
+    remindedAt: row.reminded_at,
+  };
+}
+
+export function listRequests(): RequestRow[] {
+  const rows = db
+    .prepare(
+      `SELECT id, title, body, status, created_at, decided_at, owner_note, delivered_at, acknowledged_at,
+              effect, kind, blocks, while_waiting, target, reminded_at
+       FROM requests ORDER BY created_at DESC`,
+    )
+    .all() as RequestSql[];
+  return rows.map(mapRequest);
 }
 
 export function countPending(): number {
   const row = db
-    .prepare(`SELECT COUNT(*) AS n FROM requests WHERE status = 'pending'`)
+    .prepare(`SELECT COUNT(*) AS n FROM requests WHERE status = 'waiting'`)
     .get() as { n: number };
   return row.n;
+}
+
+export function logTickContext(tick: number, ids: string[]): void {
+  db.prepare(
+    `INSERT INTO tick_context_log (id, tick, created_at, decisions) VALUES (?, ?, ?, ?)`,
+  ).run(randomUUID(), tick, new Date().toISOString(), JSON.stringify(ids));
+}
+
+export function tickContextDecisions(tick: number): string[] {
+  const row = db
+    .prepare(`SELECT decisions FROM tick_context_log WHERE tick = ? ORDER BY rowid DESC LIMIT 1`)
+    .get(tick) as { decisions: string } | undefined;
+  if (!row) return [];
+  try {
+    const parsed = JSON.parse(row.decisions) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function patchRequest(
+  id: string,
+  patch: {
+    deliveredAt?: string | null;
+    acknowledgedAt?: string | null;
+    remindedAt?: string | null;
+    blocks?: string;
+    whileWaiting?: string;
+    target?: string;
+    kind?: string;
+  },
+): void {
+  const current = listRequests().find((row) => row.id === id);
+  if (!current) return;
+  db.prepare(
+    `UPDATE requests
+     SET delivered_at = ?, acknowledged_at = ?, reminded_at = ?, blocks = ?, while_waiting = ?, target = ?, kind = ?
+     WHERE id = ?`,
+  ).run(
+    patch.deliveredAt === undefined ? current.deliveredAt : patch.deliveredAt,
+    patch.acknowledgedAt === undefined ? current.acknowledgedAt : patch.acknowledgedAt,
+    patch.remindedAt === undefined ? current.remindedAt : patch.remindedAt,
+    patch.blocks ?? current.blocks,
+    patch.whileWaiting ?? current.whileWaiting,
+    patch.target ?? current.target,
+    patch.kind ?? current.kind,
+    id,
+  );
 }
 
 export function isPaused(): boolean {
@@ -830,14 +958,37 @@ function persist(event: WorldEvent): void {
       break;
     case "request":
       db.prepare(
-        `INSERT INTO requests (id, title, body, status, created_at, decided_at)
-         VALUES (?, ?, ?, 'pending', ?, NULL)`,
-      ).run(event.payload.requestId, event.payload.title, event.payload.body, event.createdAt);
+        `INSERT INTO requests (
+           id, title, body, status, created_at, decided_at, owner_note, delivered_at, acknowledged_at,
+           effect, kind, blocks, while_waiting, target, reminded_at
+         ) VALUES (?, ?, ?, 'waiting', ?, NULL, '', NULL, NULL, '', ?, ?, ?, ?, NULL)`,
+      ).run(
+        event.payload.requestId,
+        event.payload.title,
+        event.payload.body,
+        event.createdAt,
+        event.payload.kind ?? "request",
+        event.payload.blocks ?? "",
+        event.payload.whileWaiting ?? "",
+        event.payload.target ?? "",
+      );
       break;
     case "request_decision":
       db.prepare(
-        `UPDATE requests SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`,
+        `UPDATE requests SET status = ?, decided_at = ? WHERE id = ? AND status = 'waiting'`,
       ).run(event.payload.decision, event.createdAt, event.payload.requestId);
+      break;
+    case "request_decided":
+      db.prepare(
+        `UPDATE requests SET status = ?, decided_at = ?, owner_note = ?, effect = ?
+         WHERE id = ? AND status = 'waiting'`,
+      ).run(
+        event.payload.decision,
+        event.createdAt,
+        event.payload.note,
+        event.payload.effect,
+        event.payload.requestId,
+      );
       break;
     case "pause":
       db.prepare(`UPDATE settings SET value = '1' WHERE key = 'paused'`).run();
@@ -881,17 +1032,25 @@ export function saveEvents(events: WorldEvent[]): void {
 
 export function decideRequest(
   requestId: string,
-  decision: "approved" | "denied",
+  decision: "approved" | "denied" | "expired",
   tick: number,
+  extra: { note?: string; effect?: string } = {},
 ): WorldEvent | null {
   const existing = db
     .prepare(`SELECT id, title, status FROM requests WHERE id = ?`)
     .get(requestId) as { id: string; title: string; status: string } | undefined;
-  if (!existing || existing.status !== "pending") return null;
+  const waiting = existing?.status === "waiting" || existing?.status === "pending";
+  if (!existing || !waiting) return null;
 
-  const event = makeEvent<Extract<WorldEvent, { kind: "request_decision" }>>(
-    "request_decision",
-    { requestId, decision, title: existing.title },
+  const event = makeEvent<Extract<WorldEvent, { kind: "request_decided" }>>(
+    "request_decided",
+    {
+      requestId,
+      decision,
+      title: existing.title,
+      note: (extra.note ?? "").slice(0, 200),
+      effect: (extra.effect ?? "").slice(0, 300),
+    },
     tick,
   );
 
@@ -900,7 +1059,7 @@ export function decideRequest(
     const row = db
       .prepare(`SELECT status FROM requests WHERE id = ?`)
       .get(requestId) as { status: string } | undefined;
-    if (!row || row.status !== "pending") return;
+    if (!row || (row.status !== "waiting" && row.status !== "pending")) return;
     persist(event);
     written = true;
   });

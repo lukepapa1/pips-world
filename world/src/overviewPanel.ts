@@ -165,6 +165,19 @@ function nowTab(state: ClientState, data: OverviewData | null): string {
           </article>`
         : `<p class="empty">No project or creation in progress.</p>`
     }
+    <h3>Requests</h3>
+    ${
+      state.requests.length === 0
+        ? `<p class="empty">No requests.</p>`
+        : `<ul class="request-overview">${state.requests
+            .slice(0, 4)
+            .map((request) => {
+              const seen = request.deliveredAt ? "Seen" : "Not seen yet";
+              const effect = request.effect ? ` ${request.effect}` : "";
+              return `<li><strong>${esc(request.status)}</strong> ${esc(request.title)}. ${seen}.${esc(effect)}</li>`;
+            })
+            .join("")}</ul>`
+    }
     <h3>Last diary lines</h3>
     ${
       diary.length

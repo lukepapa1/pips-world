@@ -17,6 +17,8 @@ export function eventLabel(event: WorldEvent): string {
       return "Request";
     case "request_decision":
       return event.payload.decision === "approved" ? "Approved" : "Denied";
+    case "request_decided":
+      return event.payload.decision === "approved" ? "Approved" : event.payload.decision === "denied" ? "Denied" : "Expired";
     case "pause":
       return "Paused";
     case "resume":
@@ -42,7 +44,7 @@ export function eventLabel(event: WorldEvent): string {
 }
 
 export function eventClass(event: WorldEvent): string {
-  if (event.kind === "request_decision") return event.payload.decision;
+  if (event.kind === "request_decision" || event.kind === "request_decided") return event.payload.decision;
   return event.kind;
 }
 
@@ -62,6 +64,14 @@ export function eventText(event: WorldEvent): string {
       return event.payload.decision === "approved"
         ? `You approved “${event.payload.title}”.`
         : `You denied “${event.payload.title}”.`;
+    case "request_decided": {
+      const note = event.payload.note ? ` Note: ${event.payload.note}` : "";
+      const effect = event.payload.effect ? ` ${event.payload.effect}` : "";
+      if (event.payload.decision === "expired") return `“${event.payload.title}” expired with no answer.${effect}`;
+      return event.payload.decision === "approved"
+        ? `You approved “${event.payload.title}”.${note}${effect}`
+        : `You denied “${event.payload.title}”.${note}${effect}`;
+    }
     case "pause":
       return "You paused Pip.";
     case "resume":

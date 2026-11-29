@@ -22,6 +22,7 @@ import {
   updateWorldObject,
 } from "./db.js";
 import { broadcast } from "./hub.js";
+import { fileRequest } from "./requests.js";
 import { captureBlueprint } from "./preview.js";
 import type { ToolOutcome } from "./tools.js";
 
@@ -77,6 +78,17 @@ export function designBlueprint(name: string, raw: unknown, tick: number, why?: 
   if (note) saveBlueprintNote(name, version, note);
   logBlueprint("design", name, version, status, tick);
   publishBlueprints();
+  if (approval) {
+    const whyText = typeof why === "string" ? why.trim() : "";
+    fileRequest({
+      tick,
+      title: `Blueprint ${name} version ${version}`,
+      body: whyText || `${name} version ${version} is waiting to go live.`,
+      kind: "blueprint",
+      blocks: name,
+      target: `${name}@${version}`,
+    });
+  }
   if (approval) {
     return {
       result: `${name} version ${version} is waiting for approval. The live version is unchanged. You can preview_blueprint to look at it.`,

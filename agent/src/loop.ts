@@ -21,6 +21,7 @@ import {
 import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { plotBrief } from "./plots.js";
+import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
 import { redactSecrets } from "./env.js";
 import { broadcast } from "./hub.js";
 import {
@@ -73,7 +74,7 @@ start_study, continue_study, and end_study are yours to use. A study plans 1 to 
 
 build places, moves, or removes something by blueprint name, only on land the owner has opened. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. You do not publish.
 
-propose_expansion asks to open a neighbouring plot, with a reason, and only rarely. explore walks land that is already open. propose_mechanic files a different request.
+propose_expansion asks to open a neighbouring plot, with a reason, and only rarely. explore walks land that is already open. propose_mechanic and request file something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
 
 If a tool fails, use the corrected example once. If it fails again, stop, call report_problem, and do something else. A tool failure is a system problem, not your fault.
 
@@ -187,11 +188,13 @@ export function toolFixNotice(): string {
   return "The build and design tools had a bug that has now been fixed. You can try them again.";
 }
 
-function hourContext(tick: number, morning: boolean, tokenBudget: number): string {
+function hourContext(tick: number, morning: boolean, tokenBudget: number, delivered: string[]): string {
   const journal = latestJournal();
   const diary = recentDiary(8);
   const ledger = recentTickSummaries(6);
   const notice = toolFixNotice();
+  const answers = takeAnswers(tick);
+  delivered.push(...answers.ids);
   const placed = listWorldObjects().filter((object) => object.createdBy === "pip").slice(0, 6);
   const names = listBlueprints()
     .filter((record) => record.status === "live")
@@ -199,6 +202,8 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number): strin
     .slice(0, 16);
   return joinSections(
     [
+      { title: "", body: answers.text },
+      { title: "", body: waitingSection() },
       {
         title: "",
         body: [
@@ -277,7 +282,8 @@ async function applyTurn(
 
 function callFailure(name: string, outcome: { result: string; kind: string | null }): string | null {
   if (outcome.kind) return null;
-  if (name === "list_creations" || name === "open_creation" || name === "search_notes") return null;
+  if (name === "list_creations" || name === "open_creation" || name === "search_notes" || name === "my_requests") return null;
+  if (name === "acknowledge_decision" && outcome.result.startsWith("Acknowledged")) return null;
   if (/^(You are already|You already|Note saved|Path )/.test(outcome.result)) return null;
   if (/^Study \S+ (is open|updated|is closed)/.test(outcome.result)) return null;
   return outcome.result;
@@ -308,10 +314,11 @@ async function runModelLoop(
   kinds: string[],
   options: TickOptions,
   spend: Meter,
+  delivered: string[],
 ): Promise<void> {
   const rounds = Math.max(1, options.rounds ?? runtimeConfig().tickMaxRounds);
   const contextTokens = options.contextTokens ?? runtimeConfig().contextTokenBudget;
-  const chat = Chat.start(systemPrompt(), hourContext(tick, options.morning === true, contextTokens));
+  const chat = Chat.start(systemPrompt(), hourContext(tick, options.morning === true, contextTokens, delivered));
   const failures = new Map<string, number>();
 
   for (let round = 0; round < rounds; round += 1) {
@@ -391,6 +398,8 @@ async function execute(options: TickOptions): Promise<TickResult> {
   const reduced = options.reduced ?? plan.reduced;
   const tick = advanceTick();
   noteTick();
+  sweepRequests(tick);
+  const delivered: string[] = [];
   const flags: ToolFlags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
 
   if (rounds < 1 || callShare < 1) {
@@ -404,7 +413,7 @@ async function execute(options: TickOptions): Promise<TickResult> {
 
   try {
     const spend = meter(callShare);
-    await runModelLoop(tick, flags, kinds, { ...options, rounds, contextTokens, reduced }, spend);
+    await runModelLoop(tick, flags, kinds, { ...options, rounds, contextTokens, reduced }, spend, delivered);
     await journalIfDayChanged(tick, flags, kinds, spend);
   } catch (error) {
     if (error instanceof RateLimitError) {
@@ -424,6 +433,8 @@ async function execute(options: TickOptions): Promise<TickResult> {
       }
     }
   }
+
+  finishAcknowledgements(delivered);
 
   if (!flags.wroteDiary && !kinds.includes("diary")) {
     publishDiary(tick, `Tick ${tick} ended, and the diary call did not come back.`, kinds);

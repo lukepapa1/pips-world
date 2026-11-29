@@ -196,7 +196,7 @@ export function isWorldState(value: unknown): value is WorldState {
   );
 }
 
-export type RequestStatus = "pending" | "approved" | "denied";
+export type RequestStatus = "waiting" | "approved" | "denied" | "expired";
 
 export type DiaryRow = {
   id: string;
@@ -221,6 +221,15 @@ export type RequestRow = {
   status: RequestStatus;
   createdAt: string;
   decidedAt: string | null;
+  ownerNote: string;
+  deliveredAt: string | null;
+  acknowledgedAt: string | null;
+  effect: string;
+  kind: string;
+  blocks: string;
+  whileWaiting: string;
+  target: string;
+  remindedAt: string | null;
 };
 
 type EventBase = {
@@ -245,7 +254,15 @@ export type WorldEvent =
     })
   | (EventBase & {
       kind: "request";
-      payload: { requestId: string; title: string; body: string };
+      payload: {
+        requestId: string;
+        title: string;
+        body: string;
+        kind?: string;
+        blocks?: string;
+        whileWaiting?: string;
+        target?: string;
+      };
     })
   | (EventBase & {
       kind: "request_decision";
@@ -253,6 +270,16 @@ export type WorldEvent =
         requestId: string;
         decision: "approved" | "denied";
         title: string;
+      };
+    })
+  | (EventBase & {
+      kind: "request_decided";
+      payload: {
+        requestId: string;
+        decision: "approved" | "denied" | "expired";
+        title: string;
+        note: string;
+        effect: string;
       };
     })
   | (EventBase & { kind: "pause"; payload: { paused: true } })
@@ -397,10 +424,11 @@ export type ServerMessage =
   | { type: "growth"; growth: GrowthView }
   | { type: "creations"; creations: CreationsLibrary }
   | { type: "plots"; plots: PlotRecord[] }
+  | { type: "requests"; requests: RequestRow[] }
   | { type: "error"; message: string };
 
 export type ClientMessage =
-  | { type: "decide_request"; requestId: string; decision: "approved" | "denied" }
+  | { type: "decide_request"; requestId: string; decision: "approved" | "denied"; note?: string }
   | { type: "set_paused"; paused: boolean }
   | { type: "hide_diary"; id: string }
   | { type: "mark_diary_read" }
@@ -427,6 +455,7 @@ const EVENT_KINDS = new Set([
   "journal",
   "request",
   "request_decision",
+  "request_decided",
   "pause",
   "resume",
   "season_change",

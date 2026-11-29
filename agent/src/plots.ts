@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   approachPoint,
   exploreTitle,
@@ -16,6 +15,7 @@ import {
   saveEvents,
   savePlot,
 } from "./db.js";
+import { fileRequest } from "./requests.js";
 import { broadcast } from "./hub.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import type { ToolOutcome } from "./tools.js";
@@ -142,19 +142,15 @@ export function proposeExpansion(args: Record<string, unknown>, tick: number): T
   if (expansionsThisWeek() >= runtimeConfig().expansionPerWeek) {
     return { result: "An expansion was already opened this week.", kind: null };
   }
-  const requestId = randomUUID();
   const title = exploreTitle(plot.gridX, plot.gridZ, plot.type).slice(0, 120);
   const body = `${reason.slice(0, 500)}\n\nTerrain: ${plot.type}.`;
-  savePlot({ ...plot, status: "proposed", notes: `request:${requestId}` });
-  publish(
-    makeEvent<Extract<WorldEvent, { kind: "request" }>>(
-      "request",
-      { requestId, title, body },
-      tick,
-    ),
-  );
+  const blocks = typeof args.blocks === "string" ? args.blocks : "";
+  const whileWaiting = typeof args.while_waiting === "string" ? args.while_waiting : "";
+  const filed = fileRequest({ tick, title, body, kind: "expansion", blocks, whileWaiting });
+  if (!filed.ok) return { result: filed.result, kind: null };
+  savePlot({ ...plot, status: "proposed", notes: `request:${filed.id}` });
   broadcastPlots();
-  return { result: `Filed for the owner: ${title}.`, kind: "request" };
+  return { result: filed.result, kind: "request" };
 }
 
 export function explorePlot(args: Record<string, unknown>, tick: number): ToolOutcome {
