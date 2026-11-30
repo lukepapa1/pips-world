@@ -18,7 +18,7 @@ import {
   sessionCookie,
 } from "./auth.js";
 import { lastTickAt } from "./db.js";
-import { redactSecrets, worldDistDir } from "./env.js";
+import { redactSecrets, publishedDir, worldDistDir } from "./env.js";
 import {
   decideRequest,
   hideDiary,
@@ -51,6 +51,7 @@ import { overviewPayload, publicOverviewEnabled } from "./overview.js";
 import { currentTick } from "./tickState.js";
 import { landView } from "./landStore.js";
 import { settleRequest } from "./requests.js";
+import { DeployFailed } from "./deploy.js";
 import { endStudy, growthView, setAwakeHours, setPace, setReadCap } from "./growth.js";
 import {
   archiveCreation,
@@ -332,6 +333,45 @@ function publicAsset(pathname: string): boolean {
   );
 }
 
+function servePublished(pathname: string, res: http.ServerResponse): boolean {
+  if (pathname !== "/published" && !pathname.startsWith("/published/")) return false;
+  const root = publishedDir();
+  let relative = "";
+  try {
+    relative = decodeURIComponent(pathname.slice("/published/".length));
+  } catch {
+    res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Bad path");
+    return true;
+  }
+  if (!relative || relative.endsWith("/")) relative += "index.html";
+  const file = path.resolve(root, relative);
+  if (file !== root && !file.startsWith(root + path.sep)) {
+    res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Forbidden");
+    return true;
+  }
+  let target = file;
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) target = path.join(file, "index.html");
+  if (!target.startsWith(root + path.sep) || path.basename(target).startsWith(".")) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+    return true;
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+    return true;
+  }
+  const ext = path.extname(target).toLowerCase();
+  res.writeHead(200, {
+    "content-type": FILE_TYPES[ext] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
+  fs.createReadStream(target).pipe(res);
+  return true;
+}
+
 function serveCreation(pathname: string, res: http.ServerResponse): boolean {
   if (pathname === "/public") {
     const html = publicPage();
@@ -468,6 +508,7 @@ export function startServer(): http.Server {
       fs.createReadStream(file).pipe(res);
       return;
     }
+    if (req.method === "GET" && servePublished(pathname, res)) return;
     if (req.method === "GET" && serveCreation(pathname, res)) return;
     if (req.method === "GET" && (pathname === "/api/overview" || pathname === "/public/overview")) {
       if (pathname === "/public/overview" && !publicOverviewEnabled()) {
@@ -746,7 +787,16 @@ export function startServer(): http.Server {
         return;
       }
 
-      const event = settleRequest(message.requestId, message.decision, tick, message.note ?? "");
+      let event;
+      try {
+        event = settleRequest(message.requestId, message.decision, tick, message.note ?? "");
+      } catch (error) {
+        if (error instanceof DeployFailed) {
+          socket.send(JSON.stringify({ type: "error", message: error.message }));
+          return;
+        }
+        throw error;
+      }
       if (!event) {
         socket.send(
           JSON.stringify({

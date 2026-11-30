@@ -12,6 +12,7 @@ import {
   saveDigest,
   setDigestReflection,
   setSetting,
+  projectsPublishedOn,
   toolFailuresForDay,
 } from "./db.js";
 import { CapError, LlmError, reflectModel, speak } from "./llm.js";
@@ -244,6 +245,21 @@ function addWorkshopBuilt(sections: DigestSections, day: number): DigestSections
   return workshopBuilt(sections, eventsForDay(day));
 }
 
+export function withPublished(sections: DigestSections, day: number): DigestSections {
+  const made = [...sections.made];
+  for (const project of projectsPublishedOn(day)) {
+    if (!project.publicUrl) continue;
+    if (made.some((item) => item.url === project.publicUrl || item.text.includes(project.name))) continue;
+    if (made.length >= 5) {
+      const drop = made.findIndex((item) => !item.url);
+      if (drop === -1) continue;
+      made.splice(drop, 1);
+    }
+    made.push({ text: `Published “${project.name}”.`, url: project.publicUrl });
+  }
+  return { ...sections, made };
+}
+
 function addMade(sections: DigestSections, day: number): DigestSections {
   const made = [...sections.made];
   const events = eventsForDay(day);
@@ -323,7 +339,10 @@ export async function generateDailyDigest(
     written = await ask(day);
     written = {
       ...written,
-      sections: withReflection(day, withToolProblems(addWorkshopBuilt(addMade(written.sections, day), day), day)),
+      sections: withReflection(
+        day,
+        withPublished(withToolProblems(addWorkshopBuilt(addMade(written.sections, day), day), day), day),
+      ),
     };
   } catch (error) {
     if (error instanceof CapError || error instanceof LlmError) throw error;

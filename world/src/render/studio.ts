@@ -356,12 +356,17 @@ export function syncStudio(parent: THREE.Group, drafts: CreationView[]): void {
 }
 
 export function syncGallery(parent: THREE.Group, items: CreationView[]): THREE.Vector3 {
-  const key = items.map((item) => `${item.id}:${item.updatedAt}:${item.favourite ? 1 : 0}`).join("|");
+  const key = items.map((item) => `${item.id}:${item.updatedAt}:${item.favourite ? 1 : 0}:${item.publicUrl ?? ""}`).join("|");
   if (key !== galleryKey) {
     galleryKey = key;
     clear(parent);
     items.forEach((item, index) => {
       const piece = displayPiece(item);
+      if (item.publicUrl) {
+        const mark = box(0.1, 0.06, 0.02, "#2f6b4f", 0.14, 0.56, 0.1);
+        mark.name = "published-badge";
+        piece.add(mark);
+      }
       const slot = GALLERY_SLOTS[index % GALLERY_SLOTS.length] ?? GALLERY_SLOTS[0];
       const stack = Math.floor(index / GALLERY_SLOTS.length);
       if (!slot) return;

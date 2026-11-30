@@ -5,6 +5,8 @@ const EXAMPLES: Record<string, string> = {
   design_blueprint:
     'design_blueprint(name="stone_seat", spec_json="{\\"primitives\\":[{\\"shape\\":\\"box\\",\\"size\\":[1,0.4,0.5],\\"position\\":[0,0.2,0],\\"rotation\\":[0,0,0],\\"colour\\":\\"#8d8680\\"}]}")',
   save_creation: 'save_creation(type="writing", title="Boat note", body="A wide base stays up.")',
+  create_project:
+    'create_project(type="site", name="Tide note", files={"index.html":"<!DOCTYPE html><html><body><p>Hello</p></body></html>"})',
   preview_blueprint: 'preview_blueprint(name="stone_seat")',
   report_problem: 'report_problem(tool="build", what_happened="build failed twice after the example call.")',
   propose_mechanic:

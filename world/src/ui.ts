@@ -452,7 +452,7 @@ export function createUI(
   function renderCreations(): void {
     const library = getState().creations;
     const key = library
-      ? `${library.usedBytes}:${library.budgetBytes}:${library.maxCreationBytes}:${library.publicEnabled}:${selectedCreation}:${creationFilters.type}:${creationFilters.season}:${creationFilters.status}:${creationFilters.starred}:${library.items.map((item) => item.id + item.status + item.updatedAt + item.favourite + item.archived).join(",")}`
+      ? `${library.usedBytes}:${library.budgetBytes}:${library.maxCreationBytes}:${library.publicEnabled}:${selectedCreation}:${creationFilters.type}:${creationFilters.season}:${creationFilters.status}:${creationFilters.starred}:${library.items.map((item) => item.id + item.status + item.updatedAt + (item.publicUrl ?? "") + item.favourite + item.archived).join(",")}`
       : "";
     if (key === creationSig && creationsBody.childElementCount > 0) return;
     const top = creationsBody.scrollTop;

@@ -13,6 +13,7 @@ import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
 import { continueStudy, endStudy, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
+import { createProject } from "./publish.js";
 import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
 import { explainToolError } from "./toolArgs.js";
 import { currentCheckIn } from "./traits.js";
@@ -359,6 +360,24 @@ export const PIP_TOOLS: ToolSpec[] = [
       required: ["id"],
     },
     required: ["id"],
+  },
+  {
+    name: "create_project",
+    description:
+      'Save a site, game, or art as html, css, js, png, and svg files, at most 2 MB. It is stored as a creation and left as a draft for the owner. Pages cannot load other sites, call the network, or submit a form. You do not publish it. Example: create_project(type="site", name="Tide note", files={"index.html":"<!DOCTYPE html><html><body><p>Hello</p></body></html>"}).',
+    parameters: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["site", "game", "art"], description: "site, game, or art." },
+        name: { type: "string", description: "The name you want on it." },
+        files: {
+          type: "object",
+          description: "File name to text. A png may be a base64 data URL. Include index.html for a site or a game.",
+        },
+      },
+      required: ["type", "name", "files"],
+    },
+    required: ["type", "name", "files"],
   },
   {
     name: "look_around",
@@ -912,6 +931,8 @@ export async function executeTool(
       return { result: openCreation(args.id), kind: null };
     case "finish_creation":
       return runFinishCreation(args, tick);
+    case "create_project":
+      return withExample("create_project", args, runCreateProject(args, tick));
     case "look_around":
       return lookAround();
     case "travel_to":
@@ -1127,6 +1148,21 @@ function runFinishCreation(args: Record<string, unknown>, tick: number): ToolOut
   const finished = finishCreation(args.id, tick);
   for (const event of finished.events) publish(event);
   return { result: finished.result, kind: finished.events[0]?.kind ?? null };
+}
+
+function runCreateProject(args: Record<string, unknown>, tick: number): ToolOutcome {
+  const made = createProject({ type: args.type, name: args.name, files: args.files, tick });
+  let result = made.result;
+  if (made.events.some((event) => event.kind === "creation_started")) {
+    const from = lastMoveTarget();
+    if (from !== "workshop") {
+      publish(makeEvent<Extract<WorldEvent, { kind: "move" }>>("move", { from, to: "workshop" }, tick));
+      const fromName = from ? BUILDING_NAMES[from] : null;
+      result = `${fromName ? `You walked from ${fromName} to the Workshop.` : "You walked to the Workshop."} ${result}`;
+    }
+  }
+  for (const event of made.events) publish(event);
+  return { result, kind: made.events[0]?.kind ?? null };
 }
 
 function moveTo(args: Record<string, unknown>, tick: number): ToolOutcome {

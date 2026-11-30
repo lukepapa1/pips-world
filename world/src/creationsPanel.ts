@@ -52,7 +52,7 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
       const image = thumb
         ? `<img src="${esc(thumb)}" alt="" loading="lazy" decoding="async">`
         : `<span class="thumb-fallback">${esc(item.type)}</span>`;
-      return `<button type="button" class="creation-card" data-open-creation="${esc(item.id)}">${image}<span>${item.favourite ? "★ " : ""}${esc(item.title)}</span><small>${esc(item.type)} · ${esc(item.status)}${item.archived ? " · archived" : ""}</small></button>`;
+      return `<button type="button" class="creation-card" data-open-creation="${esc(item.id)}">${image}${item.publicUrl ? `<span class="published-badge">Published</span>` : ""}<span>${item.favourite ? "★ " : ""}${esc(item.title)}</span><small>${esc(item.type)} · ${esc(item.status)}${item.archived ? " · archived" : ""}</small></button>`;
     })
     .join("");
   return `${head}
@@ -86,6 +86,9 @@ function detail(state: ClientState, item: NonNullable<ClientState["creations"]>[
     .join("");
   const download = latest ? `<a class="button" href="/creations/${esc(item.id)}/v/${latest.version}.zip">Download</a>` : "";
   const star = item.favourite ? "★ Starred" : "☆ Star";
+  const live = item.publicUrl
+    ? `<a class="public-link" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Open public page</a>`
+    : "";
   const publish =
     item.status === "published"
       ? `<button type="button" data-unpublish="${esc(item.id)}">Unmark public</button>`
@@ -95,7 +98,7 @@ function detail(state: ClientState, item: NonNullable<ClientState["creations"]>[
   return `
     <button type="button" data-creation-back>Back</button>
     <h3>${esc(item.title)}</h3>
-    <p>${esc(item.type)} · ${esc(item.status)} · ${esc(item.season)}${item.archived ? " · archived" : ""}</p>
+    <p>${item.publicUrl ? `<span class="published-badge">Published</span> ` : ""}${esc(item.type)} · ${esc(item.status)} · ${esc(item.season)}${item.archived ? " · archived" : ""}</p>
     ${compare}
     <p>${esc(item.pipNotes || "No notes yet.")}</p>
     ${item.inspiredBy ? `<p>Inspired by ${esc(item.inspiredBy)}</p>` : ""}
@@ -107,6 +110,7 @@ function detail(state: ClientState, item: NonNullable<ClientState["creations"]>[
     <p class="creation-actions">
       <button type="button" data-star="${esc(item.id)}" data-favourite="${item.favourite ? "1" : "0"}">${star}</button>
       ${publish}
+      ${live}
       ${item.archived ? "" : `<button type="button" data-archive="${esc(item.id)}">Archive</button>`}
       ${download}
     </p>

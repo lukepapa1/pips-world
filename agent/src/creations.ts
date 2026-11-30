@@ -26,6 +26,7 @@ import {
   listCreationRows,
   listVersionRows,
   makeEvent,
+  projectByCreation,
   saveCreationRow,
   setSetting,
   type CreationRow,
@@ -40,7 +41,7 @@ const MAX_FILES = 12;
 const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
 
 const EXTENSIONS: Record<CreationType, string[]> = {
-  art: [".png", ".svg"],
+  art: [".png", ".svg", ".html", ".css", ".js"],
   writing: [".md"],
   design: [".json"],
   game: [".html", ".css", ".js", ".svg", ".png", ".json", ".txt"],
@@ -409,6 +410,7 @@ function fileInfos(dir: string): CreationFileInfo[] {
 }
 
 function toView(row: CreationRow): CreationView {
+  const project = projectByCreation(row.id);
   const versions: CreationVersionView[] = listVersionRows(row.id).map((version) => {
     const dir = path.resolve(dataDir(), version.filesPath);
     const thumb = version.thumbnailPath;
@@ -435,6 +437,7 @@ function toView(row: CreationRow): CreationView {
     diaryIds: row.diaryIds,
     domains: row.domains,
     versions,
+    publicUrl: project?.status === "published" ? project.publicUrl : null,
   };
 }
 

@@ -34,6 +34,29 @@ const decided: RequestRow = {
   remindedAt: null,
 };
 
+test("a publish request links its preview", () => {
+  const html = inboxMarkup(
+    {
+      requests: [
+        {
+          ...waiting,
+          id: "pub-1",
+          kind: "publish",
+          title: "Publish Tide note?",
+          body: "A site called Tide note is ready to go out.\nPreview: /published/tide-note/",
+          remindedAt: null,
+        },
+      ],
+      blueprints: [],
+      digests: [],
+    } as never,
+    true,
+  );
+  assert.match(html, />Publish</);
+  assert.match(html, /href="\/published\/tide-note\/"/);
+  assert.match(html, /Approve/);
+});
+
 test("the inbox shows decisions, notes, and receipts", () => {
   const html = inboxMarkup({ requests: [waiting, decided], blueprints: [], digests: [] } as never, true);
   assert.match(html, /Approve/);

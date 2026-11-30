@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getSetting, lastTickAt, setSetting } from "./db.js";
+import { getSetting, lastTickAt, projectBySlug, setSetting } from "./db.js";
 import { publishedDir } from "./env.js";
 import { digestLink, notifyOwner } from "./notify.js";
 
@@ -24,7 +24,9 @@ function publishedProjects(): PublishedProject[] {
     }
     if (!stat.isDirectory()) continue;
     if (!fs.existsSync(path.join(full, "index.html"))) continue;
-    const title = name.replace(/[-_]+/g, " ").trim() || name;
+    const project = projectBySlug(name);
+    if (project && project.status !== "published") continue;
+    const title = project?.name || name.replace(/[-_]+/g, " ").trim() || name;
     found.push({ id: name, title });
   }
   found.sort((a, b) => a.id.localeCompare(b.id));

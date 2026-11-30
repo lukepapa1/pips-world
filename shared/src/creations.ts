@@ -34,6 +34,7 @@ export type CreationView = {
   diaryIds: string[];
   domains: string[];
   versions: CreationVersionView[];
+  publicUrl: string | null;
 };
 
 export type CreationsLibrary = {

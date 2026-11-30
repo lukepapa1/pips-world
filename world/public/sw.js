@@ -29,7 +29,7 @@ function leaveToNetwork(url, request) {
   if (request.method !== "GET") return true;
   if (url.origin !== self.location.origin) return true;
   const path = url.pathname;
-  if (path.startsWith("/api") || path.startsWith("/ws")) return true;
+  if (path.startsWith("/api") || path.startsWith("/ws") || path.startsWith("/published")) return true;
   if (path === "/health" || path === "/login" || path === "/logout") return true;
   return false;
 }

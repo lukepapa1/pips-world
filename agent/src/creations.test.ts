@@ -22,6 +22,7 @@ function view(id: string, status: CreationView["status"], updatedAt: string, fav
     diaryIds: [],
     domains: [],
     versions: [],
+    publicUrl: null,
   };
 }
 

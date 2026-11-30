@@ -31,6 +31,9 @@ export default defineConfig({
       "/public": {
         target: "http://127.0.0.1:3001",
       },
+      "/published": {
+        target: "http://127.0.0.1:3001",
+      },
     },
   },
 });

@@ -407,6 +407,24 @@ function migrate(): void {
        ('creations_public', '0')
      ON CONFLICT(key) DO NOTHING`,
   ).run();
+  ensureProjects();
+}
+
+function ensureProjects(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      creation_id TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('site', 'game', 'art')),
+      status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'denied')),
+      public_url TEXT,
+      created_at TEXT NOT NULL,
+      published_at TEXT,
+      published_day INTEGER
+    );
+  `);
 }
 
 function ensureRequestShape(): void {
@@ -2752,4 +2770,115 @@ export function overviewFacts(): {
     pagesRead: reads.n,
     activity: activity.map((row) => ({ day: row.day, count: row.n })).reverse(),
   };
+}
+
+export type ProjectStatus = "draft" | "published" | "denied";
+
+export type ProjectRow = {
+  id: string;
+  creationId: string;
+  slug: string;
+  name: string;
+  type: "site" | "game" | "art";
+  status: ProjectStatus;
+  publicUrl: string | null;
+  createdAt: string;
+  publishedAt: string | null;
+  publishedDay: number | null;
+};
+
+type ProjectSql = {
+  id: string;
+  creation_id: string;
+  slug: string;
+  name: string;
+  type: "site" | "game" | "art";
+  status: ProjectStatus;
+  public_url: string | null;
+  created_at: string;
+  published_at: string | null;
+  published_day: number | null;
+};
+
+function mapProject(row: ProjectSql): ProjectRow {
+  return {
+    id: row.id,
+    creationId: row.creation_id,
+    slug: row.slug,
+    name: row.name,
+    type: row.type,
+    status: row.status,
+    publicUrl: row.public_url,
+    createdAt: row.created_at,
+    publishedAt: row.published_at,
+    publishedDay: row.published_day,
+  };
+}
+
+const PROJECT_SELECT = `SELECT id, creation_id, slug, name, type, status, public_url, created_at, published_at, published_day FROM projects`;
+
+export function insertProject(row: ProjectRow): void {
+  db.prepare(
+    `INSERT INTO projects (
+      id, creation_id, slug, name, type, status, public_url, created_at, published_at, published_day
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    row.id,
+    row.creationId,
+    row.slug,
+    row.name,
+    row.type,
+    row.status,
+    row.publicUrl,
+    row.createdAt,
+    row.publishedAt,
+    row.publishedDay,
+  );
+}
+
+export function saveProject(row: ProjectRow): void {
+  db.prepare(
+    `UPDATE projects SET
+      creation_id = ?, slug = ?, name = ?, type = ?, status = ?, public_url = ?,
+      published_at = ?, published_day = ?
+     WHERE id = ?`,
+  ).run(
+    row.creationId,
+    row.slug,
+    row.name,
+    row.type,
+    row.status,
+    row.publicUrl,
+    row.publishedAt,
+    row.publishedDay,
+    row.id,
+  );
+}
+
+export function deleteProject(id: string): void {
+  db.prepare(`DELETE FROM projects WHERE id = ?`).run(id);
+}
+
+export function projectById(id: string): ProjectRow | null {
+  const row = db.prepare(`${PROJECT_SELECT} WHERE id = ?`).get(id) as ProjectSql | undefined;
+  return row ? mapProject(row) : null;
+}
+
+export function projectBySlug(slug: string): ProjectRow | null {
+  const row = db.prepare(`${PROJECT_SELECT} WHERE slug = ?`).get(slug) as ProjectSql | undefined;
+  return row ? mapProject(row) : null;
+}
+
+export function projectByCreation(creationId: string): ProjectRow | null {
+  const row = db
+    .prepare(`${PROJECT_SELECT} WHERE creation_id = ? ORDER BY created_at DESC LIMIT 1`)
+    .get(creationId) as ProjectSql | undefined;
+  return row ? mapProject(row) : null;
+}
+
+export function projectsPublishedOn(day: number): ProjectRow[] {
+  const rows = db
+    .prepare(`${PROJECT_SELECT} WHERE status = 'published' AND published_day = ? ORDER BY published_at ASC`)
+    .all(day) as ProjectSql[];
+  return rows.map(mapProject);
 }

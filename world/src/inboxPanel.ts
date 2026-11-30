@@ -30,6 +30,14 @@ function coveredByRequest(state: ClientState, name: string, version: number): bo
   return state.requests.some((item) => item.status === "waiting" && item.target === target);
 }
 
+function withLinks(body: string): string {
+  return esc(body)
+    .replace(/https:\/\/[^\s<]+|\/published\/[a-z0-9][a-z0-9-]{0,60}\//g, (url) => {
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+    })
+    .replaceAll("\n", "<br>");
+}
+
 function receipt(label: string, done: boolean): string {
   return `<span class="${done ? "done" : ""}">${esc(label)}</span>`;
 }
@@ -73,9 +81,9 @@ export function inboxMarkup(state: ClientState, connected: boolean): string {
     const rollback = workshopRollback(request);
     cards.push(`<article class="inbox-card request ${esc(request.status)}">
       <div class="inbox-row">
-        <p class="inbox-kind">${request.kind === "mechanic" ? "Workshop" : "Request"}</p>
+        <p class="inbox-kind">${request.kind === "mechanic" ? "Workshop" : request.kind === "publish" ? "Publish" : "Request"}</p>
         <h3>${esc(request.title)}</h3>
-        <p>${esc(request.body).replaceAll("\n", "<br>")}</p>
+        <p>${withLinks(request.body)}</p>
         ${shot}
         ${rollback}
         ${request.ownerNote ? `<p>Note: ${esc(request.ownerNote)}</p>` : ""}

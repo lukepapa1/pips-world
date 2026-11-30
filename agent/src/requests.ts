@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { placeByQuery, type RequestRow, type WorldEvent } from "@pips/shared";
 import { approveBlueprint } from "./blueprints.js";
 import { ownerDate } from "./clock.js";
-import { publishCreation } from "./creations.js";
+import { DeployFailed, holdDraft, releaseDraft } from "./deploy.js";
 import {
   decideRequest,
   listRequests,
@@ -131,10 +131,12 @@ function effectFor(row: RequestRow, decision: "approved" | "denied" | "expired",
   }
   if (row.kind === "publish") {
     if (decision === "approved" && row.target) {
-      const error = publishCreation(row.target);
-      return error ? error : "It can be shown publicly.";
+      const released = releaseDraft(row.target, tick);
+      if (!released.ok) throw new DeployFailed(released.error);
+      return released.effect;
     }
-    return "It stays in the library.";
+    if (decision === "denied" && row.target) holdDraft(row.target);
+    return "It stays a draft.";
   }
   if (row.kind === "mechanic") {
     if (decision !== "approved") return "It stays a draft.";
