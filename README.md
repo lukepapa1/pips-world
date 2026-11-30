@@ -50,6 +50,16 @@ Railway’s Railpack builds this repo with no custom builder. The root `package.
 
 A shutdown (a new deploy, or stopping the service) lets the current tick finish, then closes the database.
 
+## Reset
+
+`npm run reset -- --dry-run` prints what would be archived and wiped. It does not change anything.
+
+`npm run reset` archives the database, memory, and creations under `archive/<timestamp>/` (or `DATA_DIR/archive/<timestamp>/` when data lives outside this folder), then wipes what Pip has experienced and made. The shipped village, starter blueprints, code, owner password, push subscriptions, and anything already published online stay. The command prints the plan, asks you to type `RESET`, and refuses unless Pip is paused. It also refuses while the agent process has this database open. Use the Start again section on `/admin` for that. Archives are never deleted.
+
+`npm run restore -- <archive>` puts an archive back. It asks you to type `RESTORE`, and Pip stays paused. Published files are left where they are. The archive summary lists anything that was published online so you can decide what to do with it.
+
+After a reset the next wake is tick 1, day 1. The command does not write a diary entry or tell him what to like.
+
 ## Pause
 
 The village has one switch: **Emergency pause**. It sets the PAUSED flag. The loop checks that flag at the start of every tick. While it is set, Pip does not call the model. The button label changes to PAUSED. Press it again to clear the flag and let the next tick run.

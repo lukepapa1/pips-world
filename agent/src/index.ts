@@ -6,7 +6,7 @@ import { rebuildThumbnails } from "./creations.js";
 import { closeDatabase, databasePath, openDatabase } from "./db.js";
 import { applyOwnerTimezone } from "./clock.js";
 import { loadRuntimeConfig } from "./runtimeConfig.js";
-import { demoMode, ensureDataDirs, loadEnv, memoryDir, publishedDir, repoRoot, worldDistDir } from "./env.js";
+import { demoMode, ensureDataDirs, loadEnv, memoryDir, publishedDir, repoRoot, serverPidFile, worldDistDir } from "./env.js";
 import { noteNewProjects, startQuietWatch, stopQuietWatch } from "./alerts.js";
 import { stopAcceptingTicks, waitForTickToFinish } from "./loop.js";
 import { startScheduler, stopScheduler } from "./schedule.js";
@@ -31,6 +31,7 @@ if (process.env.NODE_ENV === "production" && !fs.existsSync(path.join(worldDistD
 
 ensureDataDirs();
 openDatabase();
+fs.writeFileSync(serverPidFile(), `${process.pid}\n`);
 rebuildThumbnails();
 initTickFromDb();
 console.log(`Database ${databasePath()}`);
@@ -67,6 +68,7 @@ async function shutdown(signal: string): Promise<void> {
     setTimeout(resolve, 10_000);
   });
   closeDatabase();
+  fs.rmSync(serverPidFile(), { force: true });
   process.exit(0);
 }
 

@@ -46,6 +46,10 @@ export function sqliteFile(): string {
   return path.join(dataDir(), "pips.sqlite");
 }
 
+export function serverPidFile(): string {
+  return path.join(dataDir(), "server.pid");
+}
+
 export function memoryDir(): string {
   return configuredDir("memory");
 }

@@ -18,6 +18,8 @@
     "start": "npm run start -w @pips/agent",
     "tick": "npm run tick -w @pips/agent",
     "digest": "npm run digest -w @pips/agent",
+    "reset": "npm run reset -w @pips/agent --",
+    "restore": "npm run restore -w @pips/agent --",
     "check": "npm run check -w @pips/agent && npm run check -w @pips/world"
   },
   "devDependencies": {

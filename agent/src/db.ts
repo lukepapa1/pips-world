@@ -53,6 +53,7 @@ import { dataDir, redactSecrets, sqliteFile } from "./env.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 
 let db: Database.Database;
+let ready = false;
 
 export function databasePath(): string {
   return sqliteFile();
@@ -67,24 +68,52 @@ export function lastTickAt(): string | null {
 }
 
 export function openDatabase(): void {
+  if (ready) return;
   const file = databasePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   db = new Database(file);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 3000");
-  migrate();
+  try {
+    migrate();
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  ready = true;
+}
+
+export function databaseIsOpen(): boolean {
+  return ready;
+}
+
+/** Copies the open database, or a read-only snapshot when the process has not opened it. */
+export async function archiveDatabase(dest: string): Promise<void> {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (ready) {
+    await db.backup(dest);
+    return;
+  }
+  if (!fs.existsSync(databasePath())) throw new Error("There is no database to archive.");
+  const source = new Database(databasePath(), { readonly: true, fileMustExist: true });
+  try {
+    await source.backup(dest);
+  } finally {
+    source.close();
+  }
 }
 
 export function sqlite(): Database.Database {
-  if (!db) throw new Error("Database is not open.");
+  if (!ready) throw new Error("Database is not open.");
   return db;
 }
 
 export function closeDatabase(): void {
-  if (!db) return;
+  if (!ready) return;
   db.pragma("wal_checkpoint(TRUNCATE)");
   db.close();
+  ready = false;
 }
 
 function migrate(): void {
@@ -760,6 +789,15 @@ export function listEvents(): WorldEvent[] {
   const rows = db
     .prepare(`SELECT id, kind, tick, day, created_at, payload FROM events ORDER BY rowid ASC`)
     .all() as EventSql[];
+  return rows.map(mapEvent);
+}
+
+export function eventsOnTick(tick: number): WorldEvent[] {
+  const rows = db
+    .prepare(
+      `SELECT id, kind, tick, day, created_at, payload FROM events WHERE tick = ? ORDER BY rowid ASC`,
+    )
+    .all(tick) as EventSql[];
   return rows.map(mapEvent);
 }
 
@@ -1809,6 +1847,31 @@ function ensureObjectColumns(): void {
   db.exec(`UPDATE world_objects SET blueprint = type WHERE blueprint IS NULL AND type IN (${catalogue})`);
 }
 
+function reviveStarterBlueprints(): void {
+  db.prepare(`DELETE FROM blueprint_notes`).run();
+  db.prepare(`DELETE FROM blueprints WHERE created_by = 'pip'`).run();
+  const find = db.prepare(
+    `SELECT 1 AS ok FROM blueprints WHERE name = ? AND version = 1 AND created_by = 'world'`,
+  );
+  const insert = db.prepare(
+    `INSERT INTO blueprints (name, version, spec, status, created_by, created_at)
+     VALUES (?, 1, ?, 'live', 'world', ?)`,
+  );
+  const revive = db.prepare(
+    `UPDATE blueprints SET spec = ?, status = 'live' WHERE name = ? AND version = 1 AND created_by = 'world'`,
+  );
+  const tx = db.transaction(() => {
+    for (const item of STARTER_BLUEPRINTS) {
+      const checked = validateBlueprint(item.spec);
+      if ("error" in checked) throw new Error(checked.error);
+      const spec = JSON.stringify(checked.spec);
+      if (find.get(item.name)) revive.run(spec, item.name);
+      else insert.run(item.name, spec, "2020-01-01T00:00:00.000Z");
+    }
+  });
+  tx();
+}
+
 function seedBlueprints(): void {
   const exists = db.prepare(`SELECT 1 AS ok FROM blueprints WHERE name = ? LIMIT 1`);
   const insert = db.prepare(
@@ -1934,6 +1997,47 @@ function ensureMistFrontier(): void {
   }
 }
 
+function markShippedDiscovery(): void {
+  const mark = db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`);
+  const tx = db.transaction(() => {
+    for (const key of cellsInRadius(0, 0, VILLAGE_ZONE)) mark.run(key);
+    for (const plot of listPlots()) {
+      if (plot.status !== "unlocked") continue;
+      const reach = 12;
+      const origin = cellOf(plot.gridX * 24, plot.gridZ * 24);
+      for (let cz = origin.cz - 1; cz <= origin.cz + 1; cz += 1) {
+        for (let cx = origin.cx - 1; cx <= origin.cx + 1; cx += 1) {
+          const px = (cx + 0.5) * 20;
+          const pz = (cz + 0.5) * 20;
+          if (Math.abs(px - plot.gridX * 24) <= reach && Math.abs(pz - plot.gridZ * 24) <= reach) mark.run(cellKey(cx, cz));
+        }
+      }
+    }
+  });
+  tx();
+}
+
+function insertBuiltinPlaces(): void {
+  const insertPlace = db.prepare(
+    `INSERT INTO place_bible (id, name, biome, x, z, radius, description, seed, points_json, builtin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO NOTHING`,
+  );
+  for (const place of PLACES) {
+    insertPlace.run(
+      place.id,
+      place.name,
+      place.biome,
+      place.x,
+      place.z,
+      place.radius,
+      place.description,
+      place.seed,
+      JSON.stringify(place.points),
+    );
+  }
+}
+
 function seedLand(): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS discovered (
@@ -2016,45 +2120,45 @@ function seedLand(): void {
       status TEXT NOT NULL
     );
   `);
-  const mark = db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`);
-  const tx = db.transaction(() => {
-    for (const key of cellsInRadius(0, 0, VILLAGE_ZONE)) mark.run(key);
-    for (const plot of listPlots()) {
-      if (plot.status !== "unlocked") continue;
-      const reach = 12;
-      const origin = cellOf(plot.gridX * 24, plot.gridZ * 24);
-      for (let cz = origin.cz - 1; cz <= origin.cz + 1; cz += 1) {
-        for (let cx = origin.cx - 1; cx <= origin.cx + 1; cx += 1) {
-          const px = (cx + 0.5) * 20;
-          const pz = (cz + 0.5) * 20;
-          if (Math.abs(px - plot.gridX * 24) <= reach && Math.abs(pz - plot.gridZ * 24) <= reach) mark.run(cellKey(cx, cz));
-        }
-      }
-    }
-  });
-  tx();
+  markShippedDiscovery();
   if (getSetting("land_x") === null) setSetting("land_x", "0");
   if (getSetting("land_z") === null) setSetting("land_z", "0");
   if (getSetting("land_place") === null) setSetting("land_place", "village");
   if (getSetting("land_energy") === null) setSetting("land_energy", "100");
-  const insertPlace = db.prepare(
-    `INSERT INTO place_bible (id, name, biome, x, z, radius, description, seed, points_json, builtin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-     ON CONFLICT(id) DO NOTHING`,
-  );
-  for (const place of PLACES) {
-    insertPlace.run(
-      place.id,
-      place.name,
-      place.biome,
-      place.x,
-      place.z,
-      place.radius,
-      place.description,
-      place.seed,
-      JSON.stringify(place.points),
-    );
-  }
+  insertBuiltinPlaces();
+}
+
+/** Puts the village, starter blueprints, and undiscovered places back to the shipped world. */
+export function restoreShippedVillage(): void {
+  const tx = db.transaction(() => {
+    db.prepare(`DELETE FROM world_objects`).run();
+    db.prepare(`DELETE FROM paths`).run();
+    db.prepare(`DELETE FROM plots`).run();
+    db.prepare(`DELETE FROM discovered`).run();
+    db.prepare(`DELETE FROM places_visited`).run();
+    db.prepare(`DELETE FROM discoveries`).run();
+    db.prepare(`DELETE FROM place_names`).run();
+    db.prepare(`DELETE FROM journeys`).run();
+    db.prepare(`DELETE FROM journey_log`).run();
+    db.prepare(`DELETE FROM claims`).run();
+    db.prepare(`DELETE FROM place_bible WHERE builtin = 0`).run();
+  });
+  tx();
+  reviveStarterBlueprints();
+  seedWorld();
+  seedPlots();
+  insertBuiltinPlaces();
+  markShippedDiscovery();
+  db.prepare(`DELETE FROM settings WHERE key = 'ground_seat_v1'`).run();
+  reseatPlacedObjects();
+  setSetting("land_x", "0");
+  setSetting("land_z", "0");
+  setSetting("land_place", "village");
+  setSetting("land_energy", "100");
+  setSetting("stay_out", "0");
+  setSetting("away_since_tick", "");
+  setSetting("return_pose", "0");
+  setSetting("away_minutes", "0");
 }
 
 function relocateStranded(): void {

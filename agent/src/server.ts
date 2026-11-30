@@ -29,6 +29,7 @@ import {
   listJournal,
   listDisplays,
   listRequests,
+  listPlots,
   listWorldObjects,
   markAllDiaryRead,
   markDigestRead,
@@ -48,7 +49,8 @@ import { handlePush } from "./push.js";
 import { tickInProgress, runAgentTick } from "./loop.js";
 import { currentWorldState, setSeasonPreview } from "./season.js";
 import { overviewPayload, publicOverviewEnabled } from "./overview.js";
-import { currentTick } from "./tickState.js";
+import { currentTick, initTickFromDb } from "./tickState.js";
+import { buildResetPlan, commitReset, formatResetPlan } from "./reset.js";
 import { landView } from "./landStore.js";
 import { adminPage, adminReport } from "./admin.js";
 import { ledgerView } from "./budget.js";
@@ -556,6 +558,42 @@ export function startServer(): http.Server {
     }
     if (req.method === "GET" && pathname === "/api/admin") {
       sendJson(res, 200, adminReport());
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/admin/reset") {
+      const type = req.headers["content-type"] ?? "";
+      readBody(req)
+        .then(async (raw) => {
+          let confirm = "";
+          if (type.includes("application/json")) {
+            const body = JSON.parse(raw) as { confirm?: unknown };
+            confirm = typeof body.confirm === "string" ? body.confirm.trim() : "";
+          } else {
+            confirm = (new URLSearchParams(raw).get("confirm") ?? "").trim();
+          }
+          const plan = buildResetPlan();
+          console.log(formatResetPlan(plan, "confirm"));
+          const result = await commitReset(confirm, plan, tickInProgress());
+          if (!result.ok) {
+            const status = result.reason.includes("PAUSED") || result.reason.includes("tick") ? 409 : 400;
+            if (type.includes("application/json")) sendJson(res, status, result);
+            else sendHtml(res, status, adminPage(new Date(), { ok: false, text: result.reason }));
+            return;
+          }
+          initTickFromDb();
+          broadcast(snapshot());
+          broadcast({ type: "plots", plots: listPlots() });
+          const text = `Reset complete. Archive: ${result.archive}. Pip stays paused. The next tick is his first.`;
+          console.log(text);
+          if (type.includes("application/json")) sendJson(res, 200, { ok: true, archive: result.archive });
+          else sendHtml(res, 200, adminPage(new Date(), { ok: true, text }));
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "Reset failed.";
+          console.error(redactSecrets(message));
+          if (type.includes("application/json")) sendJson(res, 400, { ok: false, reason: "Reset failed." });
+          else sendHtml(res, 400, adminPage(new Date(), { ok: false, text: "Reset failed." }));
+        });
       return;
     }
     if (req.method === "GET" && pathname === "/api/status") {

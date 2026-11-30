@@ -38,6 +38,8 @@ Thumbs.db
 !/memory/journal/
 /memory/journal/*
 !/memory/journal/.gitkeep
+!/memory/seed/
+!/memory/seed/identity.md
 /published/*
 !/published/.gitkeep
 /archive/*

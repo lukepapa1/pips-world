@@ -8,8 +8,10 @@
     "start": "NODE_ENV=production tsx src/index.ts",
     "tick": "tsx src/tick-cli.ts",
     "digest": "tsx src/digest-cli.ts",
+    "reset": "tsx src/reset-cli.ts",
+    "restore": "tsx src/restore-cli.ts",
     "check": "tsc --noEmit",
-    "test": "tsx --test src/clock.test.ts src/blueprint.test.ts src/growth.test.ts src/creations.test.ts src/overview.test.ts src/traits.test.ts src/reflect.test.ts src/mechanic.test.ts src/workshop.test.ts src/learning.test.ts src/publish.test.ts src/budget.test.ts src/requests.test.ts src/plots.test.ts src/photo.test.ts src/slot.test.ts src/toolArgs.test.ts"
+    "test": "tsx --test src/clock.test.ts src/blueprint.test.ts src/growth.test.ts src/creations.test.ts src/overview.test.ts src/traits.test.ts src/reflect.test.ts src/mechanic.test.ts src/workshop.test.ts src/learning.test.ts src/publish.test.ts src/budget.test.ts src/requests.test.ts src/plots.test.ts src/photo.test.ts src/slot.test.ts src/toolArgs.test.ts src/tickAccount.test.ts src/reset.test.ts"
   },
   "dependencies": {
     "@pips/shared": "*",

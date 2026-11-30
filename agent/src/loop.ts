@@ -21,6 +21,7 @@ import {
 import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { advanceJourney, exploreBrief, isAway } from "./explore.js";
+import { actionsThisTick } from "./tickAccount.js";
 import { retryPendingPhotos } from "./images.js";
 import { budgetBrief } from "./budget.js";
 import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
@@ -482,7 +483,7 @@ async function execute(options: TickOptions): Promise<TickResult> {
   finishAcknowledgements(delivered);
 
   if (!flags.wroteDiary && !kinds.includes("diary")) {
-    publishDiary(tick, `Tick ${tick} ended, and the diary call did not come back.`, kinds);
+    publishDiary(tick, actionsThisTick(tick), kinds);
   }
 
   const summary = `Tick ${tick} (village ${ownerDate(new Date())}): ${kinds.join(", ") || "none"}`;

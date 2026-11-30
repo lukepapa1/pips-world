@@ -1,6 +1,7 @@
 import { ledgerView, money, type BudgetView } from "./budget.js";
 import { ownerDate, ownerDayStart } from "./clock.js";
-import { listRequests, toolUsageSince } from "./db.js";
+import { isPaused, listRequests, toolUsageSince } from "./db.js";
+import { buildResetPlan, formatResetPlan } from "./reset.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { callsToday, caps, spendCapUsd, spendTodayUsd, tokensToday } from "./usage.js";
 
@@ -57,7 +58,7 @@ function percent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`;
 }
 
-export function adminPage(now = new Date()): string {
+export function adminPage(now = new Date(), notice?: { ok: boolean; text: string }): string {
   const report = adminReport(now);
   const tools =
     report.tools.length === 0
@@ -76,6 +77,23 @@ export function adminPage(now = new Date()): string {
   const banner = report.alert
     ? `<p class="banner" role="status">Spend is past 80% of the daily cap.</p>`
     : "";
+  const noticeHtml = notice
+    ? `<p class="${notice.ok ? "ok" : "banner"}" role="status">${esc(notice.text)}</p>`
+    : "";
+  let planText = "The reset plan could not be read.";
+  try {
+    planText = formatResetPlan(buildResetPlan(now), "confirm");
+  } catch (error) {
+    planText = error instanceof Error ? error.message : planText;
+  }
+  const paused = isPaused();
+  const resetForm = paused
+    ? `<form method="post" action="/api/admin/reset">
+        <label for="confirm">Type RESET to confirm</label>
+        <input id="confirm" name="confirm" autocomplete="off" spellcheck="false" required />
+        <button class="danger" type="submit">Reset to day 1</button>
+      </form>`
+    : `<p class="banner">Pause Pip first. Reset is refused while he can still wake.</p>`;
   const ledger = report.ledger;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -153,6 +171,45 @@ export function adminPage(now = new Date()): string {
     th, td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
     th { font-size: 14px; }
     td:nth-child(n + 2), th:nth-child(n + 2) { text-align: right; }
+    pre {
+      white-space: pre-wrap;
+      font: 400 13px/1.45 ui-monospace, "SFMono-Regular", monospace;
+      background: var(--paper);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+    }
+    label { display: block; font-family: Nunito, "Avenir Next", "Segoe UI", sans-serif; font-size: 14px; font-weight: 600; margin: 16px 0 8px; }
+    input {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: var(--paper);
+      color: var(--ink);
+      font: inherit;
+    }
+    button.danger {
+      margin-top: 16px;
+      min-height: 44px;
+      border: 0;
+      border-radius: 999px;
+      padding: 8px 18px;
+      background: var(--clay);
+      color: var(--clay-ink);
+      font-family: Nunito, "Avenir Next", "Segoe UI", sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .ok {
+      background: var(--moss);
+      color: var(--moss-ink);
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -161,6 +218,7 @@ export function adminPage(now = new Date()): string {
     <h1>Today</h1>
     <p class="meta">${esc(report.day)}</p>
     ${banner}
+    ${noticeHtml}
     <article>
       <h2>API spend</h2>
       <p>${money(report.spendUsd)} of ${money(report.spendCapUsd)} (${percent(report.ratio)}).</p>
@@ -176,6 +234,12 @@ export function adminPage(now = new Date()): string {
       <h2>Purchase budget</h2>
       <p>${esc(ledger.month)}: ${money(ledger.budget)} set aside, ${money(ledger.approved)} approved, ${money(ledger.spent)} spent, ${money(ledger.remaining)} remaining.</p>
       <p class="meta">The monthly amount is MONTHLY_BUDGET. This page does not change it. Pip never sees payment details.</p>
+    </article>
+    <article id="reset">
+      <h2>Start again</h2>
+      <p>This archives Pip's life, then wipes what he has experienced and made. The village goes back to the way it shipped. Pages he published stay online. It does not run by itself.</p>
+      <pre>${esc(planText)}</pre>
+      ${resetForm}
     </article>
   </main>
 </body>

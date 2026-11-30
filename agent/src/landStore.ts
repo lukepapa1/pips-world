@@ -166,6 +166,36 @@ export function clearJourney(): void {
   sqlite().prepare(`DELETE FROM journeys`).run();
 }
 
+export function journeyMark(): {
+  placeId: string;
+  status: "traveling" | "arrived";
+  ticksDone: number;
+  ticksTotal: number;
+  startedTick: number;
+} | null {
+  const row = sqlite()
+    .prepare(
+      `SELECT place_id, status, ticks_done, ticks_total, started_tick FROM journeys ORDER BY started_tick DESC LIMIT 1`,
+    )
+    .get() as
+    | {
+        place_id: string;
+        status: string;
+        ticks_done: number;
+        ticks_total: number;
+        started_tick: number;
+      }
+    | undefined;
+  if (!row || (row.status !== "traveling" && row.status !== "arrived")) return null;
+  return {
+    placeId: row.place_id,
+    status: row.status,
+    ticksDone: row.ticks_done,
+    ticksTotal: row.ticks_total,
+    startedTick: row.started_tick,
+  };
+}
+
 export function addLog(tick: number, placeId: string, text: string): void {
   sqlite().prepare(`INSERT INTO journey_log (tick, place_id, text) VALUES (?, ?, ?)`).run(tick, placeId, text.slice(0, 180));
 }
