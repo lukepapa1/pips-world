@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
   PLACES,
+  VILLAGE_BLEND,
   VILLAGE_ZONE,
   WORLD_HALF,
   cellKey,
@@ -19,6 +20,7 @@ const mistColor = new THREE.Color("#c5d5dc");
 const treeGeo = new THREE.ConeGeometry(0.55, 1.7, 5);
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.16, 0.8, 5);
 const rockGeo = new THREE.DodecahedronGeometry(0.35, 0);
+const grassGeo = new THREE.ConeGeometry(0.35, 0.55, 4);
 
 type ChunkRecord = { group: THREE.Group; near: boolean };
 
@@ -56,12 +58,19 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
   let roadSig = "";
   let season: Season = "summer";
   let period: DayPeriod = "afternoon";
+  const seasonTint: Record<Season, THREE.Color> = {
+    spring: new THREE.Color("#d7f0c4"),
+    summer: new THREE.Color("#ffffff"),
+    autumn: new THREE.Color("#e4c48a"),
+    winter: new THREE.Color("#d5e2ea"),
+  };
 
   function buildChunk(cx: number, cz: number, near: boolean): ChunkRecord {
     const group = new THREE.Group();
     const originX = cx * CHUNK;
     const originZ = cz * CHUNK;
-    const segments = near ? 8 : 3;
+    const villageChunk = Math.hypot(originX, originZ) < VILLAGE_BLEND + CHUNK;
+    const segments = villageChunk ? (near ? 18 : 8) : near ? 8 : 3;
     const geometry = new THREE.PlaneGeometry(CHUNK, CHUNK, segments, segments);
     geometry.rotateX(-Math.PI / 2);
     const position = geometry.attributes.position;
@@ -72,9 +81,7 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
         const x = (position.getX(index) ?? 0) + originX;
         const z = (position.getZ(index) ?? 0) + originZ;
         const sample = sampleLand(x, z);
-        let height = sample.height;
-        if (Math.hypot(x, z) < 16) height = -0.2;
-        position.setY(index, height);
+        position.setY(index, sample.height);
         const open = discoveredAt(discovered, x, z, pipX, pipZ);
         if (open) clear += 1;
         const color = new THREE.Color(sample.r, sample.g, sample.b);
@@ -87,6 +94,7 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
     const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    groundMat.userData.terrain = true;
     const mesh = new THREE.Mesh(geometry, groundMat);
     mesh.userData.own = true;
     mesh.receiveShadow = true;
@@ -122,26 +130,36 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
     const trees: THREE.Matrix4[] = [];
     const trunks: THREE.Matrix4[] = [];
     const rocks: THREE.Matrix4[] = [];
+    const grasses: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
     for (let step = 0; step < 18; step += 1) {
       const x = originX - CHUNK / 2 + ((step * 47) % CHUNK);
       const z = originZ - CHUNK / 2 + ((step * 19) % CHUNK);
-      if (Math.hypot(x, z) < VILLAGE_ZONE + 4) continue;
+      const dist = Math.hypot(x, z);
+      if (dist < 20) continue;
       if (Math.abs(x) > WORLD_HALF - 4 || Math.abs(z) > WORLD_HALF - 4) continue;
       const sample = sampleLand(x, z);
       if (sample.water || sample.biome === "beach" || sample.biome === "lake") continue;
-      dummy.position.set(x, sample.height + 0.7, z);
+      const base = sample.height;
+      dummy.position.set(x, base + (sample.biome === "rocky" || step % 3 === 0 ? 0.28 : 0.85), z);
       dummy.scale.set(1, sample.biome === "pine" ? 1.4 : 1, 1);
       dummy.rotation.set(0, step, 0);
       dummy.updateMatrix();
       if (sample.biome === "rocky") rocks.push(dummy.matrix.clone());
       else if (sample.biome === "forest" || sample.biome === "pine" || sample.biome === "hills") {
         trees.push(dummy.matrix.clone());
-        dummy.position.y = sample.height + 0.35;
+        dummy.position.y = sample.height + 0.4;
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
         trunks.push(dummy.matrix.clone());
       } else if (step % 3 === 0) rocks.push(dummy.matrix.clone());
+      if (dist > 22 && dist < VILLAGE_BLEND + 16 && step % 2 === 0) {
+        dummy.position.set(x + 1.6, base + 0.16, z - 1.1);
+        dummy.scale.set(0.22, 0.45, 0.22);
+        dummy.rotation.y = step;
+        dummy.updateMatrix();
+        grasses.push(dummy.matrix.clone());
+      }
     }
     const addInstances = (geo: THREE.BufferGeometry, color: string, matrices: THREE.Matrix4[]) => {
       if (matrices.length === 0) return;
@@ -154,6 +172,7 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
     addInstances(treeGeo, "#2f6b4f", trees);
     addInstances(trunkGeo, "#4a3224", trunks);
     addInstances(rockGeo, "#8a8178", rocks);
+    addInstances(grassGeo, "#5f8f45", grasses);
   }
 
   function disposeChunk(record: ChunkRecord): void {
@@ -206,6 +225,12 @@ export function createTerrain(scene: THREE.Scene): TerrainLayer {
     update(camera, quality, nextSeason, nextPeriod, time) {
       season = nextSeason;
       period = nextPeriod;
+      const tint = seasonTint[season];
+      root.traverse((node) => {
+        if (!(node instanceof THREE.Mesh) || node.userData.own !== true) return;
+        const material = node.material;
+        if (material instanceof THREE.MeshStandardMaterial && material.userData.terrain === true) material.color.copy(tint);
+      });
       const cx = Math.floor(camera.position.x / CHUNK);
       const cz = Math.floor(camera.position.z / CHUNK);
       const reach = quality === "high" ? 2 : 1;

@@ -25,6 +25,7 @@ import {
   insertVersion,
   listCreationRows,
   listVersionRows,
+  updateVersionThumbnail,
   makeEvent,
   projectByCreation,
   saveCreationRow,
@@ -183,17 +184,39 @@ export function filesFrom(type: CreationType, value: unknown): StoredFile[] | st
   return files;
 }
 
+export function cardSvg(type: string, title: string, excerpt = ""): string {
+  const safe = (value: string) => value.replace(/[<>&"]/g, "").slice(0, 80);
+  const lines = excerpt
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const body = lines
+    .map((line, index) => `<text x="28" y="${118 + index * 22}" font-family="Georgia, serif" font-size="15" fill="#5c5146">${safe(line).slice(0, 32)}</text>`)
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#f6f0e4"/><rect x="16" y="16" width="224" height="224" rx="12" fill="#fffaf3" stroke="#e4d5c0"/><text x="28" y="52" font-family="Nunito, sans-serif" font-size="13" font-weight="700" fill="#2f6b4f">${safe(type)}</text><text x="28" y="84" font-family="Nunito, sans-serif" font-size="20" font-weight="700" fill="#2a241c">${safe(title).slice(0, 22)}</text>${body}</svg>`;
+}
+
+function excerptFrom(files: StoredFile[]): string {
+  const text = files.find((file) => file.name.endsWith(".md") || file.name.endsWith(".txt") || file.name.endsWith(".html"));
+  if (!text) return "";
+  return text.data.toString("utf8").replace(/<[^>]+>/g, " ").replace(/[#>*_`]/g, "").slice(0, 180);
+}
+
 function writeVersion(id: string, version: number, type: CreationType, title: string, files: StoredFile[]): CreationVersionRow {
   const dir = versionDir(id, version);
   fs.mkdirSync(dir, { recursive: true });
   for (const file of files) fs.writeFileSync(path.join(dir, file.name), file.data);
-  const image = files.find((file) => file.name.endsWith(".png") || file.name.endsWith(".svg"));
+  const image = type === "art" || type === "game" || type === "site"
+    ? files.find((file) => file.name.endsWith(".png") || file.name.endsWith(".svg"))
+    : files.find((file) => file.name.endsWith(".png"));
   let thumbnail = image?.name ?? null;
   if (!thumbnail) {
     thumbnail = "_thumb.svg";
-    const label = title.replace(/[<>&"]/g, "").slice(0, 40);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#f4efe6"/><text x="128" y="120" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#3d342c">${type}</text><text x="128" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#6b5b4b">${label}</text></svg>`;
-    fs.writeFileSync(path.join(dir, thumbnail), svg);
+    fs.writeFileSync(path.join(dir, thumbnail), cardSvg(type, title, excerptFrom(files)));
+    console.log(`Thumbnail written: ${path.relative(dataDir(), dir)}/${thumbnail} (${type} card).`);
+  } else {
+    console.log(`Thumbnail uses source image: ${path.relative(dataDir(), dir)}/${thumbnail}.`);
   }
   const now = new Date().toISOString();
   const relative = path.relative(dataDir(), dir);
@@ -507,25 +530,81 @@ export function creationContext(): string {
   return lines.join("\n");
 }
 
+function thumbMiss(step: string): null {
+  console.log(`Creation thumbnail miss: ${step}`);
+  return null;
+}
+
 export function resolveCreationFile(
   id: string,
   version: number,
   fileName: string,
   publishedOnly: boolean,
 ): { file: string; downloadName: string } | null {
-  if (!/^[a-f0-9]{8,36}$/.test(id) || !Number.isInteger(version) || version < 1) return null;
+  if (!/^[a-f0-9]{8,36}$/.test(id) || !Number.isInteger(version) || version < 1) {
+    return thumbMiss(`bad id or version (${id} v${version})`);
+  }
   const row = creationRow(id);
-  if (!row) return null;
-  if (publishedOnly && (row.status !== "published" || row.archived || !publicCreationsEnabled())) return null;
+  if (!row) return thumbMiss(`no creation row for ${id}`);
+  if (publishedOnly && (row.status !== "published" || row.archived || !publicCreationsEnabled())) {
+    return thumbMiss(`${id} is not on the public page`);
+  }
   const safe = path.basename(fileName);
-  if (!NAME_OK.test(safe) && safe !== "_thumb.svg") return null;
+  if (!NAME_OK.test(safe) && safe !== "_thumb.svg" && safe !== "thumb.png") {
+    return thumbMiss(`file name rejected: ${safe}`);
+  }
   const stored = listVersionRows(id).find((item) => item.version === version);
-  if (!stored) return null;
+  if (!stored) return thumbMiss(`${id} has no version ${version}`);
   const dir = path.resolve(dataDir(), stored.filesPath);
   const file = path.resolve(dir, safe);
-  if (file !== dir && !file.startsWith(dir + path.sep)) return null;
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+  if (file !== dir && !file.startsWith(dir + path.sep)) return thumbMiss(`path escaped ${file}`);
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    return thumbMiss(`file missing on disk: ${file} (database thumbnail ${stored.thumbnailPath ?? "null"})`);
+  }
   return { file, downloadName: safe };
+}
+
+export function saveThumbnailPng(id: string, version: number, png: Buffer): string | null {
+  if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50) return "That file is not a png.";
+  if (png.length > 1_500_000) return "That thumbnail is too large.";
+  const row = creationRow(id);
+  const stored = listVersionRows(id).find((item) => item.version === version);
+  if (!row || !stored) return "No creation with that version.";
+  const dir = path.resolve(dataDir(), stored.filesPath);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "thumb.png"), png);
+  updateVersionThumbnail(id, version, "thumb.png");
+  publishLibrary();
+  console.log(`Thumbnail uploaded: ${id} v${version} thumb.png (${png.length} bytes).`);
+  return null;
+}
+
+export function rebuildThumbnails(): { created: number; kept: number } {
+  let created = 0;
+  let kept = 0;
+  for (const row of listCreationRows()) {
+    for (const version of listVersionRows(row.id)) {
+      const dir = path.resolve(dataDir(), version.filesPath);
+      const thumb = version.thumbnailPath;
+      const existing = thumb ? path.join(dir, thumb) : "";
+      if (thumb && fs.existsSync(existing)) {
+        kept += 1;
+        continue;
+      }
+      fs.mkdirSync(dir, { recursive: true });
+      let excerpt = "";
+      if (fs.existsSync(dir)) {
+        const textName = fs.readdirSync(dir).find((name) => name.endsWith(".md") || name.endsWith(".txt"));
+        if (textName) excerpt = fs.readFileSync(path.join(dir, textName), "utf8").slice(0, 180);
+      }
+      fs.writeFileSync(path.join(dir, "_thumb.svg"), cardSvg(row.type, row.title, excerpt));
+      updateVersionThumbnail(row.id, version.version, "_thumb.svg");
+      created += 1;
+      console.log(`Thumbnail rebuilt: ${row.id} v${version.version} had ${thumb ?? "no path"}. Wrote _thumb.svg.`);
+    }
+  }
+  console.log(`Thumbnail rebuild: created ${created}, kept ${kept}.`);
+  return { created, kept };
 }
 
 export function zipVersion(id: string, version: number): Buffer | null {

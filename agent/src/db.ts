@@ -43,6 +43,7 @@ import {
   plotNeighbors,
   plotSeed,
   terrainOf,
+  seatPlacement,
 } from "@pips/shared";
 import { redactSecrets, sqliteFile } from "./env.js";
 import { runtimeConfig } from "./runtimeConfig.js";
@@ -421,6 +422,35 @@ function migrate(): void {
      ON CONFLICT(key) DO NOTHING`,
   ).run();
   ensureProjects();
+  reseatPlacedObjects();
+}
+
+/** One-off: sit every placed object on the ground using the current seating rule. */
+export function reseatPlacedObjects(): { changed: number; kept: number } {
+  if (getSetting("ground_seat_v1") === "1") return { changed: 0, kept: 0 };
+  let changed = 0;
+  let kept = 0;
+  for (const object of listWorldObjects()) {
+    const live = liveBlueprint(object.blueprint ?? object.type);
+    if (!live) {
+      kept += 1;
+      continue;
+    }
+    const seated = seatPlacement(live.spec, object.x, object.z, object.rotation, { allowSteep: true });
+    if ("error" in seated) {
+      kept += 1;
+      continue;
+    }
+    if (Math.abs(seated.y - object.y) < 0.02) {
+      kept += 1;
+      continue;
+    }
+    updateWorldObject({ ...object, y: seated.y });
+    changed += 1;
+  }
+  setSetting("ground_seat_v1", "1");
+  console.log(`Ground repair: reseated ${changed} objects, left ${kept} where they were.`);
+  return { changed, kept };
 }
 
 function ensureProjects(): void {
@@ -1692,6 +1722,7 @@ type ObjectSql = {
   type: string;
   x: number;
   z: number;
+  y: number | null;
   rotation: number;
   style: string;
   blueprint: string | null;
@@ -1714,6 +1745,7 @@ function mapObject(row: ObjectSql): WorldObject | null {
     style: row.style,
     blueprint,
     path,
+    y: typeof row.y === "number" ? row.y : 0,
     createdBy: row.created_by,
     createdAt: row.created_at,
   };
@@ -1726,6 +1758,7 @@ function ensureObjectColumns(): void {
   const names = new Set(columns.map((column) => column.name));
   if (!names.has("blueprint")) db.exec(`ALTER TABLE world_objects ADD COLUMN blueprint TEXT`);
   if (!names.has("path")) db.exec(`ALTER TABLE world_objects ADD COLUMN path TEXT`);
+  if (!names.has("y")) db.exec(`ALTER TABLE world_objects ADD COLUMN y REAL NOT NULL DEFAULT 0`);
   const catalogue = BUILDABLE.map((type) => `'${type}'`).join(", ");
   db.exec(`UPDATE world_objects SET blueprint = type WHERE blueprint IS NULL AND type IN (${catalogue})`);
 }
@@ -1758,8 +1791,8 @@ function seedWorld(): void {
   const count = db.prepare(`SELECT COUNT(*) AS n FROM world_objects`).get() as { n: number };
   if (count.n > 0) return;
   const insert = db.prepare(
-    `INSERT INTO world_objects (id, type, x, z, rotation, style, blueprint, path, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO world_objects (id, type, x, z, y, rotation, style, blueprint, path, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const tx = db.transaction(() => {
     for (const object of starterObjects()) {
@@ -1768,6 +1801,7 @@ function seedWorld(): void {
         object.type,
         object.x,
         object.z,
+        object.y,
         object.rotation,
         object.style,
         object.blueprint,
@@ -2200,7 +2234,7 @@ export function resetLaunchPlots(): void {
 export function listWorldObjects(): WorldObject[] {
   const rows = db
     .prepare(
-      `SELECT id, type, x, z, rotation, style, blueprint, path, created_by, created_at FROM world_objects ORDER BY created_at, id`,
+      `SELECT id, type, x, z, y, rotation, style, blueprint, path, created_by, created_at FROM world_objects ORDER BY created_at, id`,
     )
     .all() as ObjectSql[];
   return rows.flatMap((row) => {
@@ -2211,13 +2245,14 @@ export function listWorldObjects(): WorldObject[] {
 
 export function insertWorldObject(object: WorldObject): void {
   db.prepare(
-    `INSERT INTO world_objects (id, type, x, z, rotation, style, blueprint, path, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO world_objects (id, type, x, z, y, rotation, style, blueprint, path, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     object.id,
     object.type,
     object.x,
     object.z,
+    object.y,
     object.rotation,
     object.style,
     object.blueprint,
@@ -2229,8 +2264,8 @@ export function insertWorldObject(object: WorldObject): void {
 
 export function updateWorldObject(object: WorldObject): void {
   db.prepare(
-    `UPDATE world_objects SET x = ?, z = ?, rotation = ?, style = ?, blueprint = ?, path = ? WHERE id = ?`,
-  ).run(object.x, object.z, object.rotation, object.style, object.blueprint, object.path, object.id);
+    `UPDATE world_objects SET x = ?, z = ?, y = ?, rotation = ?, style = ?, blueprint = ?, path = ? WHERE id = ?`,
+  ).run(object.x, object.z, object.y, object.rotation, object.style, object.blueprint, object.path, object.id);
 }
 
 export function deleteWorldObject(id: string): void {
@@ -2760,6 +2795,14 @@ export function insertVersion(row: CreationVersionRow): void {
   db.prepare(
     `INSERT INTO creation_versions (creation_id, version, files_path, thumbnail_path, created_at) VALUES (?, ?, ?, ?, ?)`,
   ).run(row.creationId, row.version, row.filesPath, row.thumbnailPath, row.createdAt);
+}
+
+export function updateVersionThumbnail(creationId: string, version: number, thumbnailPath: string): void {
+  db.prepare(`UPDATE creation_versions SET thumbnail_path = ? WHERE creation_id = ? AND version = ?`).run(
+    thumbnailPath,
+    creationId,
+    version,
+  );
 }
 
 export function attachDiaryToCreations(tick: number, diaryId: string): void {

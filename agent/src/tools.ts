@@ -153,7 +153,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "design_blueprint",
     description:
-      'Create or publish a new version of a blueprint. name is lowercase. spec is a JSON object of primitives, or pass the same JSON as spec_json. Example: design_blueprint(name="stone_seat", spec={"primitives":[{"shape":"box","size":[1,0.4,0.5],"position":[0,0.2,0],"rotation":[0,0,0],"colour":"#8d8680"}]}).',
+      'Create or publish a new version of a blueprint. name is lowercase. spec is a JSON object of primitives, or pass the same JSON as spec_json. Optional animate on a primitive: type sway, swing, spin, bob, flicker, or pulse, with amplitude, speed, axis, and pivot. behaviour and behavior are accepted and moved onto animate. Example: design_blueprint(name="stone_seat", spec={"primitives":[{"shape":"box","size":[1,0.4,0.5],"position":[0,0.2,0],"rotation":[0,0,0],"colour":"#8d8680"}]}). Wind chime: design_blueprint(name="wind_chime", spec={"primitives":[{"shape":"cylinder","size":[0.08,0.06,0.08],"position":[0,1.15,0],"rotation":[0,0,0],"colour":"#c6a15b"},{"shape":"cylinder","size":[0.02,0.5,0.02],"position":[0.1,0.82,0],"rotation":[0,0,0],"colour":"#d7d2c8","animate":{"type":"sway","amplitude":0.2,"speed":1.4,"axis":"z","pivot":[0,0.25,0]}}]}).',
     parameters: {
       type: "object",
       properties: {

@@ -79,7 +79,7 @@ body:not([data-tab="world"]) #plot-map {
   display: none !important;
 }
 
-#open-map, #quality, #find-pip {
+#open-map, #quality, #find-pip, #watch-pip, #watch-pip-sheet {
   min-width: 44px;
   min-height: 44px;
   padding: 6px 12px;

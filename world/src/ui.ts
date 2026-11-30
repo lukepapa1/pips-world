@@ -11,6 +11,8 @@ import {
 import { blueprintMarkup, mountBuildingPreviews, pendingBlueprintCount } from "./blueprintsPanel";
 import { growthMarkup } from "./growthPanel";
 import { creationsMarkup, type CreationFilters } from "./creationsPanel";
+import { queueThumbnails } from "./creationThumbs";
+import { placeById } from "@pips/shared";
 import { bindInboxSwipe, inboxCount, inboxMarkup } from "./inboxPanel";
 import { connect } from "./socket";
 import type { OverviewData, OverviewTab, OverviewUi } from "./overviewPanel";
@@ -219,7 +221,7 @@ function digestMarkup(digest: DigestRow): string {
 function feedMarkup(state: ClientState): string {
   const events = state.events.length > 120 ? state.events.slice(-120) : state.events;
   const skipped = state.events.length - events.length;
-  if (events.length === 0) return `<p class="empty">The village is quiet.</p>`;
+  if (events.length === 0 && state.land.log.length === 0) return `<p class="empty">The village is quiet.</p>`;
   let html = skipped > 0 ? `<p class="earlier">${skipped} earlier events are saved.</p>` : "";
   let day = 0;
   for (const event of events) {
@@ -240,6 +242,10 @@ function feedMarkup(state: ClientState): string {
       <p>${esc(eventText(event))}</p>
       ${rollback ? `<div class="row-actions">${rollback}</div>` : ""}
     </article>`;
+  }
+  const logs = state.land.log.slice(-6);
+  for (const line of logs) {
+    html += `<article class="feed-item explore"><header><span class="chip">Journey</span></header><p>${esc(line.text)}</p></article>`;
   }
   return html;
 }
@@ -721,13 +727,17 @@ export function createUI(
         sawConnection = true;
         const place = state.pipAt ? BUILDING_NAMES[state.pipAt] : "between places";
         const draft = state.creations?.items.find((item) => item.status === "draft" && !item.archived);
+        const journey = state.land.journey?.status === "traveling" ? placeById(state.land.journey.placeId)?.name : null;
         clockText.textContent = state.paused
           ? "Pip is paused"
-          : state.browsing
-            ? `Pip is reading`
-            : draft
-              ? `Pip is making ${draft.title}`
-              : `Pip is at the ${place}`;
+          : journey
+            ? `Pip is walking to ${journey}`
+            : state.browsing
+              ? `Pip is reading`
+              : draft
+                ? `Pip is making ${draft.title}`
+                : `Pip is at the ${place}`;
+        if (state.creations) queueThumbnails(state.creations);
         if (state.world) pipSheetSub.textContent = `${state.world.date} · ${state.world.time}`;
       }
       connectionError.hidden = state.connected || !sawConnection;
@@ -1089,6 +1099,26 @@ export function createUI(
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePanels();
   });
+  creationsBody.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement) || !img.dataset.creationThumb) return;
+      const tries = Number(img.dataset.tries ?? "0");
+      console.warn(`Creation thumbnail failed to load (${img.dataset.type ?? "creation"}): ${img.src}`);
+      if (tries < 3) {
+        img.dataset.tries = String(tries + 1);
+        const next = new URL(img.src, location.origin);
+        next.searchParams.set("retry", String(tries + 1));
+        window.setTimeout(() => {
+          if (img.isConnected) img.src = next.toString();
+        }, 1500 * (tries + 1));
+        return;
+      }
+      img.remove();
+    },
+    true,
+  );
   creationsBody.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;

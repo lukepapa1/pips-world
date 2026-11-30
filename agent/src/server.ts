@@ -62,6 +62,7 @@ import {
   publicPage,
   publishCreation,
   resolveCreationFile,
+  saveThumbnailPng,
   setCreationMaxMb,
   setPublicCreations,
   setStorageBudgetMb,
@@ -515,6 +516,28 @@ export function startServer(): http.Server {
       }
       res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
       fs.createReadStream(file).pipe(res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/creation-thumb") {
+      readBody(req)
+        .then((raw) => {
+          const body = JSON.parse(raw) as { id?: unknown; version?: unknown; png?: unknown };
+          const id = typeof body.id === "string" ? body.id : "";
+          const version = typeof body.version === "number" ? body.version : Number(body.version);
+          const pngField = typeof body.png === "string" ? body.png : "";
+          const marker = "base64,";
+          const at = pngField.indexOf(marker);
+          const rawPng = at >= 0 ? pngField.slice(at + marker.length) : pngField;
+          const png = Buffer.from(rawPng.replace(/\s/g, ""), "base64");
+          const error = saveThumbnailPng(id, version, png);
+          if (error) sendJson(res, 400, { ok: false, message: error });
+          else sendJson(res, 200, { ok: true });
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "Thumbnail upload failed.";
+          console.log(`Creation thumbnail upload failed: ${message}`);
+          sendJson(res, 400, { ok: false, message: "Thumbnail upload failed." });
+        });
       return;
     }
     if (req.method === "GET" && servePublished(pathname, res)) return;

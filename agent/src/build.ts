@@ -5,6 +5,7 @@ import {
   footprintOfSpec,
   isBlueprintName,
   rotationTowardOrigin,
+  seatPlacement,
   overlaps,
   type WorldEvent,
   type WorldObject,
@@ -136,11 +137,15 @@ function addObject(
   if (objects.some((object) => overlaps({ x, z, type }, object, radius, radiusOf(object)))) {
     return { result: "That spot overlaps something already there.", kind: null };
   }
+  const record = liveBlueprint(type);
+  const seated = record ? seatPlacement(record.spec, x, z, rotation) : { y: 0, rise: 0, high: 0, low: 0, base: 0 };
+  if ("error" in seated) return { result: seated.error, kind: null };
   const row: WorldObject = {
     id: randomUUID(),
     type,
     x,
     z,
+    y: seated.y,
     rotation,
     style,
     blueprint: type,
@@ -151,7 +156,8 @@ function addObject(
   insertWorldObject(row);
   noteBuild();
   publish(makeEvent("build", { action: "add", objectId: row.id, type, x, z, rotation, style }, tick));
-  return { result: `Placed a ${label(type)} (${row.id}) at ${x}, ${z}.`, kind: "build" };
+  const skirt = seated.rise > 0.04 ? " A short plinth covers the slope under it." : "";
+  return { result: `Placed a ${label(type)} (${row.id}) at ${x}, ${z}, sitting at height ${seated.y}.${skirt}`, kind: "build" };
 }
 
 function moveObject(
@@ -173,7 +179,10 @@ function moveObject(
   );
   if (blocked) return { result: "That spot overlaps something already there.", kind: null };
   const nextStyle = style === "" ? target.style : style;
-  updateWorldObject({ ...target, x, z, rotation, style: nextStyle });
+  const record = liveBlueprint(target.blueprint ?? target.type);
+  const seated = record ? seatPlacement(record.spec, x, z, rotation) : { y: target.y, rise: 0, high: target.y, low: target.y, base: 0 };
+  if ("error" in seated) return { result: seated.error, kind: null };
+  updateWorldObject({ ...target, x, z, y: seated.y, rotation, style: nextStyle });
   noteBuild();
   publish(
     makeEvent(
@@ -182,7 +191,7 @@ function moveObject(
       tick,
     ),
   );
-  return { result: `Moved the ${label(target.type)} (${target.id}) to ${x}, ${z}.`, kind: "build" };
+  return { result: `Moved the ${label(target.type)} (${target.id}) to ${x}, ${z}, sitting at height ${seated.y}.`, kind: "build" };
 }
 
 function removeObject(target: WorldObject, tick: number): ToolOutcome {

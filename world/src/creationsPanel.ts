@@ -49,9 +49,11 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
   const cards = shown
     .map((item) => {
       const thumb = item.versions.at(-1)?.thumbnailUrl;
-      const image = thumb
-        ? `<img src="${esc(thumb)}" alt="" loading="lazy" decoding="async">`
-        : `<span class="thumb-fallback">${esc(item.type)}</span>`;
+      const image = `<span class="thumb-fallback" data-thumb-for="${esc(item.id)}">${esc(item.type)}</span>${
+        thumb
+          ? `<img src="${esc(thumb)}" alt="" data-creation-thumb="${esc(item.id)}" data-type="${esc(item.type)}" decoding="async">`
+          : ""
+      }`;
       return `<button type="button" class="creation-card" data-open-creation="${esc(item.id)}">${image}${item.publicUrl ? `<span class="published-badge">Published</span>` : ""}<span>${item.favourite ? "★ " : ""}${esc(item.title)}</span><small>${esc(item.type)} · ${esc(item.status)}${item.archived ? " · archived" : ""}</small></button>`;
     })
     .join("");

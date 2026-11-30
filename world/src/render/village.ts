@@ -9,7 +9,11 @@ import {
   isBuildable,
   isBuildingId,
   STARTER_BLUEPRINTS,
+  footprintOfSpec,
+  groundHeightAt,
   liveSpec,
+  resolveSpec,
+  specBaseY,
   starterObjects,
   autoAssign,
   galleryPicks,
@@ -103,55 +107,6 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function grassTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Could not draw the ground.");
-  const rng = mulberry32(9);
-  const wash = ctx.createRadialGradient(512, 512, 40, 512, 512, 520);
-  wash.addColorStop(0, "#9cbf78");
-  wash.addColorStop(0.55, "#7ea45c");
-  wash.addColorStop(1, "#688a48");
-  ctx.fillStyle = wash;
-  ctx.fillRect(0, 0, 1024, 1024);
-
-  for (let i = 0; i < 16; i += 1) {
-    const x = rng() * 1024;
-    const y = rng() * 1024;
-    const radius = 46 + rng() * 130;
-    const patch = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    const dark = rng() > 0.45;
-    patch.addColorStop(0, dark ? "rgba(52, 86, 38, 0.42)" : "rgba(214, 226, 140, 0.34)");
-    patch.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = patch;
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius, radius * (0.55 + rng() * 0.5), rng() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  for (let i = 0; i < 2800; i += 1) {
-    ctx.fillStyle = i % 3 === 0 ? "rgba(48, 78, 34, 0.18)" : "rgba(244, 232, 170, 0.12)";
-    ctx.fillRect(rng() * 1024, rng() * 1024, 2, 3);
-  }
-
-  const rim = ctx.createRadialGradient(512, 512, 390, 512, 512, 512);
-  rim.addColorStop(0, "rgba(0, 0, 0, 0)");
-  rim.addColorStop(1, "rgba(122, 96, 58, 0.38)");
-  ctx.fillStyle = rim;
-  ctx.fillRect(0, 0, 1024, 1024);
-
-  ctx.fillStyle = "#e6cb9d";
-  ctx.beginPath();
-  ctx.arc(512, 512, 58, 0, Math.PI * 2);
-  ctx.fill();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 type SwayMesh = {
@@ -280,6 +235,8 @@ export type Village = {
   setEntered(id: string | null): void;
   aimInterior(camera: THREE.Camera): void;
   setOccupied(id: BuildingId | null, insideView: boolean): void;
+  setWorking(id: BuildingId | null): void;
+  rise(id: string): void;
 };
 
 export function createVillage(scene: THREE.Scene, quality: Quality): Village {
@@ -309,21 +266,6 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
   const pathMat = mat("#e2c59a", { roughness: 1 });
   const coolDay = new THREE.Color("#d5e7ef");
   const warmGlow = new THREE.Color("#ffb15a");
-
-  const lip = new THREE.Mesh(
-    new THREE.CylinderGeometry(16, 14.6, 1.5, 56),
-    mat("#6a5140", { roughness: 1 }),
-  );
-  lip.position.y = -0.78;
-  lip.receiveShadow = true;
-  scene.add(lip);
-
-  const groundMat = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 });
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 64), groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = 0.01;
-  ground.receiveShadow = true;
-  scene.add(ground);
 
   const yard = new THREE.Mesh(new THREE.CircleGeometry(1.35, 28), pathMat);
   yard.rotation.x = -Math.PI / 2;
@@ -490,9 +432,7 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     const doorLocal = shell?.userData.doorLocal instanceof THREE.Vector3 ? shell.userData.doorLocal : new THREE.Vector3(0, 0, 2);
     const activity = shell?.userData.activity instanceof THREE.Vector3 ? shell.userData.activity : new THREE.Vector3(0, 0, 0.4);
     const stand = group.localToWorld(doorLocal.clone());
-    stand.y = 0;
     const inside = group.localToWorld(activity.clone());
-    inside.y = 0;
     const door = group.localToWorld(new THREE.Vector3(doorLocal.x * 0.25, 0.8, doorLocal.z * 0.35));
     stands[id] = { stand, door, inside };
   }
@@ -808,7 +748,7 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
       if (isBuildingId(object.type)) {
         const group = buildings[object.type];
         group.visible = true;
-        group.position.set(object.x, 0, object.z);
+        group.position.set(object.x, object.y || 0, object.z);
         group.rotation.y = object.rotation;
         poseStand(object.type);
         shownBuildings.add(object.type);
@@ -838,9 +778,12 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
       }
       const route = paths.find((path) => path.name === object.path);
       group.userData.route = route ? route.points : null;
-      group.position.set(object.x, 0, object.z);
+      const seated = typeof object.y === "number" ? object.y : groundHeightAt(object.x, object.z);
+      group.position.set(object.x, seated, object.z);
       group.userData.yaw = object.rotation;
+      group.userData.base = live ? specBaseY(resolveSpec(live.spec, object.style)) : 0;
       group.rotation.y = object.rotation;
+      if (live) seatSkirt(group, live.spec, object.x, object.z, seated);
       touchGlow(group, object.createdAt);
     }
     for (const id of Object.keys(buildings) as BuildingId[]) {
@@ -871,26 +814,15 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     autumn: new THREE.Color("#f0c090"),
     winter: new THREE.Color("#b7bdae"),
   };
-  const grassPalettes = {
-    spring: new THREE.Color("#d7f0c4"),
-    summer: new THREE.Color("#ffffff"),
-    autumn: new THREE.Color("#e4c48a"),
-    winter: new THREE.Color("#b7bcae"),
-  };
   const mixedLeaf = new THREE.Color();
   let foliageScale = 1;
 
   function setSeason(weights: Record<Season, number>): void {
     mixedLeaf.setRGB(0, 0, 0);
-    groundMat.color.setRGB(0, 0, 0);
     petalMat.color.setRGB(0, 0, 0);
     for (const season of SEASONS) {
       const weight = weights[season] ?? 0;
-      const grass = grassPalettes[season];
       const petal = flowerPalettes[season];
-      groundMat.color.r += grass.r * weight;
-      groundMat.color.g += grass.g * weight;
-      groundMat.color.b += grass.b * weight;
       petalMat.color.r += petal.r * weight;
       petalMat.color.g += petal.g * weight;
       petalMat.color.b += petal.b * weight;
@@ -917,6 +849,9 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
   }
 
   let browsing = false;
+  let nightAmount = 0;
+  let workingId: BuildingId | null = null;
+  const rising = new Map<string, number>();
 
   function setNight(amount: number): void {
     const glow = THREE.MathUtils.clamp(amount, 0, 1);
@@ -948,6 +883,97 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
       libraryGlass.emissive.copy(glassCool.emissive);
       libraryGlass.emissiveIntensity = glassCool.emissiveIntensity;
       libraryLight.intensity = 0;
+    }
+    nightAmount = glow;
+    if (workingId) {
+      const shell = shells.get(shellName[workingId]);
+      if (shell) setWindowsGlow(shell, Math.max(glow, 0.72));
+    }
+  }
+
+  function setWorking(id: BuildingId | null): void {
+    workingId = id;
+    for (const buildingId of Object.keys(buildings) as BuildingId[]) {
+      const shell = shells.get(shellName[buildingId]);
+      if (!shell) continue;
+      setWindowsGlow(shell, buildingId === id ? Math.max(nightAmount, 0.72) : nightAmount);
+    }
+  }
+
+  function baseOf(group: THREE.Object3D): number {
+    return typeof group.userData.base === "number" ? group.userData.base : 0;
+  }
+
+  function seatSkirt(group: THREE.Group, spec: BlueprintSpec, x: number, z: number, originY: number): void {
+    const previous = group.getObjectByName("plinth");
+    if (previous) group.remove(previous);
+    const resolved = resolveSpec(spec);
+    const base = specBaseY(resolved);
+    const contact = originY + base;
+    const radius = Math.max(0.3, footprintOfSpec(resolved));
+    let low = contact;
+    for (const [lx, lz] of [
+      [radius, radius],
+      [radius, -radius],
+      [-radius, radius],
+      [-radius, -radius],
+    ] as const) {
+      low = Math.min(low, groundHeightAt(x + lx, z + lz));
+    }
+    const gap = contact - low;
+    if (gap < 0.05) return;
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius, Math.max(0.04, gap), 8), mat("#8d7b68", { roughness: 1 }));
+    skirt.name = "plinth";
+    skirt.position.y = base - gap / 2;
+    skirt.receiveShadow = true;
+    group.add(skirt);
+  }
+
+  function stepMotions(group: THREE.Group, time: number, amount: number): void {
+    const list = group.userData.motions;
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as {
+        mesh?: THREE.Mesh;
+        animate?: { type?: string; amplitude?: number; speed?: number; axis?: "x" | "y" | "z"; pivot?: [number, number, number] };
+        position?: THREE.Vector3;
+        rotation?: THREE.Euler;
+        scale?: THREE.Vector3;
+      };
+      if (!row.mesh || !row.animate || !row.position || !row.rotation || !row.scale) continue;
+      const mesh = row.mesh;
+      const animate = row.animate;
+      mesh.position.copy(row.position);
+      mesh.rotation.copy(row.rotation);
+      mesh.scale.copy(row.scale);
+      const amp = (animate.amplitude ?? 0.12) * amount;
+      const speed = animate.speed ?? 1.1;
+      const wave = Math.sin(time * speed + row.position.x * 2);
+      const axis = animate.axis ?? "z";
+      if (animate.type === "sway" || animate.type === "swing") {
+        const angle = wave * amp;
+        const pivot = animate.pivot ?? [row.position.x, row.position.y, row.position.z];
+        if (axis === "z") {
+          const dx = row.position.x - pivot[0];
+          const dy = row.position.y - pivot[1];
+          mesh.position.x = pivot[0] + dx * Math.cos(angle) - dy * Math.sin(angle);
+          mesh.position.y = pivot[1] + dx * Math.sin(angle) + dy * Math.cos(angle);
+        }
+        mesh.rotation[axis] = row.rotation[axis] + angle;
+      } else if (animate.type === "spin") {
+        mesh.rotation[axis] = row.rotation[axis] + time * speed * amount;
+      } else if (animate.type === "bob") {
+        mesh.position[axis] = row.position[axis] + wave * amp;
+      } else if (animate.type === "pulse") {
+        mesh.scale.multiplyScalar(1 + wave * amp);
+      } else if (animate.type === "flicker") {
+        const material = mesh.material;
+        if (material instanceof THREE.MeshStandardMaterial) {
+          material.emissive.copy(material.color);
+          material.emissiveIntensity = (0.2 + (wave * 0.5 + 0.5) * Math.max(amp, 0.15)) * amount;
+        }
+      }
     }
   }
 
@@ -988,28 +1014,44 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
         }
       });
       const motion = reduceMotion ? 0 : 1;
+      for (const [id, started] of rising) {
+        const group = dynamic.get(id);
+        if (!group) continue;
+        const fit = typeof group.userData.fitScale === "number" ? group.userData.fitScale : group.scale.x || 1;
+        if (typeof group.userData.fitScale !== "number") group.userData.fitScale = fit;
+        const along = Math.min(1, (performance.now() - started) / 3600);
+        group.scale.setScalar(fit * (0.08 + along * 0.92));
+        if (along >= 1) {
+          group.scale.setScalar(fit);
+          rising.delete(id);
+        }
+      }
       for (const group of dynamic.values()) {
         const yaw = group.userData.yaw;
         const route = group.userData.route;
         if (group.userData.follow === true && Array.isArray(route) && route.length >= 2) {
           if (motion === 0) {
             const first = route[0] as { x: number; z: number };
-            group.position.set(first.x, 0, first.z);
+            group.position.set(first.x, groundHeightAt(first.x, first.z) - baseOf(group), first.z);
             if (typeof yaw === "number") group.rotation.y = yaw;
           } else {
             const speed = typeof group.userData.speed === "number" ? group.userData.speed : 0.5;
             const spot = travel(route as { x: number; z: number }[], time * speed);
-            group.position.set(spot.x, 0, spot.z);
+            group.position.set(spot.x, groundHeightAt(spot.x, spot.z) - baseOf(group), spot.z);
             group.rotation.y = spot.yaw;
           }
           group.rotation.z = 0;
+          stepMotions(group, time, motion);
           continue;
         }
         const seed = group.userData.seed;
-        if (typeof seed !== "number" || typeof yaw !== "number") continue;
-        const tilt = (Math.sin(time * 1.15 + seed) * 0.02 + Math.sin(time * 0.37 + seed) * 0.008) * motion;
-        group.rotation.y = yaw;
-        group.rotation.z = tilt;
+        const spin = group.userData.spin;
+        if (typeof yaw === "number") group.rotation.y = yaw + (typeof spin === "number" ? time * spin * motion : 0);
+        if (typeof seed === "number" && typeof yaw === "number") {
+          const tilt = (Math.sin(time * 1.15 + seed) * 0.02 + Math.sin(time * 0.37 + seed) * 0.008) * motion;
+          group.rotation.z = tilt;
+        }
+        stepMotions(group, time, motion);
       }
       updateStudioFx(time);
       for (const ring of glows) {
@@ -1084,6 +1126,10 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     aimInterior,
     setEntered(id: string | null) {
       applyEntered(id);
+    },
+    setWorking,
+    rise(id: string) {
+      rising.set(id, performance.now());
     },
     setOccupied(id: BuildingId | null, insideView: boolean) {
       for (const buildingId of Object.keys(buildings) as BuildingId[]) {

@@ -1,4 +1,4 @@
-const SHELL = "pips-shell-1";
+const SHELL = "pips-shell-2";
 const PRECACHE = [
   "/offline.html",
   "/manifest.webmanifest",
@@ -30,6 +30,7 @@ function leaveToNetwork(url, request) {
   if (url.origin !== self.location.origin) return true;
   const path = url.pathname;
   if (path.startsWith("/api") || path.startsWith("/ws") || path.startsWith("/published")) return true;
+  if (path.startsWith("/creations") || path.startsWith("/public/creations")) return true;
   if (path === "/health" || path === "/login" || path === "/logout") return true;
   return false;
 }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLACES, routeOf, sampleLand, type PlaceDef } from "@pips/shared";
+import { PLACES, groundHeightAt, routeOf, sampleLand, type PlaceDef } from "@pips/shared";
 import type { DayPeriod, Season } from "@pips/shared";
 
 const wood = new THREE.MeshStandardMaterial({ color: "#6b4630", roughness: 0.86, flatShading: true });
@@ -227,11 +227,13 @@ export function pathRibbon(place: PlaceDef): THREE.Group {
       const t = step / steps;
       const x = a.x + (b.x - a.x) * t;
       const z = a.z + (b.z - a.z) * t;
-      if (PLACES.some((place) => Math.hypot(place.x - x, place.z - z) < 12)) continue;
+      if (Math.hypot(x, z) < 7) continue;
+      if (Math.hypot(place.x - x, place.z - z) < 6) continue;
       const sample = sampleLand(x, z);
       const river = sample.water && sample.biome !== "beach";
-      if (sample.biome === "lake" || sample.biome === "beach") continue;
-      put(group, box, river ? wood : sand, x, (river ? 0.45 : sample.height) + 0.05, z, 0.85, 0.05, 0.85);
+      if (sample.biome === "beach") continue;
+      const deck = groundHeightAt(x, z);
+      put(group, box, river ? wood : sand, x, (river ? Math.max(deck, 0.5) : deck) + 0.02, z, 0.85, 0.05, 0.85);
       if (river) put(group, cyl, dark, x, 0.2, z, 0.08, 0.45, 0.08);
     }
   }

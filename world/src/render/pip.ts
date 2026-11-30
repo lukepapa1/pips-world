@@ -3,6 +3,8 @@ import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Pictogram } from "@pips/shared";
 import { pictogramSvg } from "../traitsIcons";
 
+export type WorkTool = "brush" | "book" | "hammer" | "magnifier" | "notebook";
+
 export type Pip = {
   group: THREE.Group;
   placeAt(point: THREE.Vector3, face: THREE.Vector3): void;
@@ -12,8 +14,13 @@ export type Pip = {
   aim(point: THREE.Vector3): void;
   setBubble(text: string | null): void;
   setMood(pictogram: Pictogram | null): void;
-  update(dt: number): void;
+  setWork(label: string | null, tool: WorkTool | null, progress: number | null): void;
+  sparkle(): void;
+  update(dt: number, groundY?: number): void;
 };
+
+/** Soles sit this far above the group origin before the body is dropped. */
+const SOLE = 0.14;
 
 function softBlob(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -118,9 +125,70 @@ export function createPip(): Pip {
   });
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.03;
+  shadow.position.y = 0.02;
   shadow.renderOrder = 2;
   root.add(shadow);
+
+  const wood = new THREE.MeshStandardMaterial({ color: "#6b4630", roughness: 0.7 });
+  const toolMat = new THREE.MeshStandardMaterial({ color: "#c6a15b", roughness: 0.45 });
+  const paperMat = new THREE.MeshStandardMaterial({ color: "#fffaf3", roughness: 0.8 });
+  const tools = new THREE.Group();
+  tools.position.set(0, -0.28, 0.08);
+  armR.add(tools);
+  function toolMesh(name: WorkTool, mesh: THREE.Mesh): void {
+    mesh.name = name;
+    mesh.visible = false;
+    mesh.castShadow = true;
+    tools.add(mesh);
+  }
+  const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), wood);
+  brush.rotation.z = 0.8;
+  toolMesh("brush", brush);
+  const book = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.16), paperMat);
+  toolMesh("book", book);
+  const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.04), toolMat);
+  hammer.position.y = 0.08;
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 5), wood);
+  hammer.add(handle);
+  handle.position.y = -0.08;
+  toolMesh("hammer", hammer);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), new THREE.MeshStandardMaterial({ color: "#b7d4ea", roughness: 0.2, metalness: 0.1 }));
+  toolMesh("magnifier", glass);
+  const notebook = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.14), paperMat);
+  toolMesh("notebook", notebook);
+
+  const canvasMat = new THREE.MeshStandardMaterial({ color: "#fffaf3", roughness: 0.85 });
+  const canvas = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.32), canvasMat);
+  canvas.position.set(0.28, 0.62, 0.22);
+  canvas.rotation.y = -0.4;
+  canvas.visible = false;
+  canvas.castShadow = true;
+  root.add(canvas);
+
+  const paint = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.36, 0.26),
+    new THREE.MeshStandardMaterial({ color: "#2f6b4f", roughness: 0.7 }),
+  );
+  paint.position.z = 0.01;
+  paint.scale.x = 0.05;
+  canvas.add(paint);
+
+  const ringEl = document.createElement("div");
+  ringEl.className = "pip-progress";
+  ringEl.hidden = true;
+  const ring = new CSS2DObject(ringEl);
+  ring.position.set(0.34, 1.45, 0);
+  root.add(ring);
+
+  const sparkGeo = new THREE.BufferGeometry();
+  const sparkCount = 10;
+  const sparkPos = new Float32Array(sparkCount * 3);
+  sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+  const spark = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: "#f3ddb0", size: 0.08, transparent: true }));
+  spark.visible = false;
+  spark.position.y = 0.9;
+  root.add(spark);
+  let sparkAge = 1;
 
   const tag = document.createElement("div");
   tag.className = "sign pip-sign";
@@ -169,7 +237,7 @@ export function createPip(): Pip {
     legR.rotation.x = 0;
     armL.rotation.x = 0;
     armR.rotation.x = 0;
-    body.position.y = 0;
+    body.position.y = -SOLE;
     body.rotation.z = 0;
     body.rotation.x = 0;
     head.position.y = 0.86;
@@ -183,7 +251,7 @@ export function createPip(): Pip {
     legR.rotation.x = -swing;
     armL.rotation.x = -swing * 0.48;
     armR.rotation.x = swing * 0.48;
-    body.position.y = lift;
+    body.position.y = -SOLE + lift;
     body.rotation.z = Math.sin(phase) * 0.04;
     body.rotation.x = 0.05;
     head.position.y = 0.86 + lift * 0.35;
@@ -195,6 +263,10 @@ export function createPip(): Pip {
   const via: THREE.Vector3[] = [];
   const dest = new THREE.Vector3(Number.NaN, 0, 0);
   let leg = 0;
+  let legSeconds = 2.3;
+  let smoothed = 0;
+  let snapGround = true;
+  let working = false;
 
   function beginLeg(): void {
     const point = via[leg];
@@ -210,6 +282,8 @@ export function createPip(): Pip {
     }
     from.copy(root.position);
     to.copy(point);
+    const distance = Math.hypot(to.x - from.x, to.z - from.z);
+    legSeconds = Math.max(0.45, distance / 2.2);
     t = 0;
   }
 
@@ -223,6 +297,8 @@ export function createPip(): Pip {
       to.copy(point);
       facePoint.copy(face);
       root.position.copy(point);
+      smoothed = point.y;
+      snapGround = true;
       t = 1;
       settle();
     },
@@ -261,12 +337,55 @@ export function createPip(): Pip {
       moodEl.hidden = !pictogram;
       moodEl.innerHTML = pictogram ? pictogramSvg(pictogram) : "";
     },
-    update(dt) {
+    setWork(label, tool, progress) {
+      bubbleEl.hidden = !label;
+      bubbleEl.textContent = label ?? "";
+      working = Boolean(tool);
+      for (const child of tools.children) child.visible = child.name === tool;
+      canvas.visible = tool === "brush";
+      if (tool === "brush") paint.scale.x = 0.08 + Math.max(0, Math.min(1, progress ?? 0)) * 0.92;
+      if (progress === null || progress === undefined) ringEl.hidden = true;
+      else {
+        ringEl.hidden = false;
+        const turn = Math.round(Math.max(0, Math.min(1, progress)) * 360);
+        ringEl.style.background = `conic-gradient(#2f6b4f ${turn}deg, rgba(42, 36, 28, 0.18) 0deg)`;
+      }
+    },
+    sparkle() {
+      sparkAge = 0;
+      spark.visible = true;
+      for (let index = 0; index < sparkCount; index += 1) {
+        sparkPos[index * 3] = (index - sparkCount / 2) * 0.05;
+        sparkPos[index * 3 + 1] = 0;
+        sparkPos[index * 3 + 2] = 0;
+      }
+      sparkGeo.attributes.position.needsUpdate = true;
+    },
+    update(dt, groundY = root.position.y) {
       age += dt;
+      if (sparkAge < 1) {
+        sparkAge = Math.min(1, sparkAge + dt / 1.1);
+        for (let index = 0; index < sparkCount; index += 1) {
+          sparkPos[index * 3 + 1] = sparkAge * 0.8;
+          sparkPos[index * 3] = Math.sin(index + sparkAge * 6) * 0.2;
+        }
+        sparkGeo.attributes.position.needsUpdate = true;
+        const material = spark.material;
+        if (material instanceof THREE.PointsMaterial) material.opacity = 1 - sparkAge;
+        if (sparkAge >= 1) spark.visible = false;
+      }
+      if (snapGround) {
+        smoothed = groundY;
+        snapGround = false;
+      } else {
+        smoothed += (groundY - smoothed) * (1 - Math.exp(-dt * 10));
+      }
+      root.position.y = smoothed;
       if (t < 1 && !paused) {
-        t = Math.min(1, t + dt / 2.3);
+        t = Math.min(1, t + dt / legSeconds);
         const eased = t * t * (3 - 2 * t);
-        root.position.lerpVectors(from, to, eased);
+        root.position.x = from.x + (to.x - from.x) * eased;
+        root.position.z = from.z + (to.z - from.z) * eased;
         faceToward(to);
         if (!reduceMotion) {
           const phase = t * Math.PI * 6;
@@ -282,7 +401,11 @@ export function createPip(): Pip {
       if (chatting) faceToward(look);
       if (paused || reduceMotion) return;
       const idle = (Math.sin(age * 1.7) + 1) * 0.008;
-      body.position.y = idle;
+      body.position.y = -SOLE + idle;
+      if (working && !reduceMotion) {
+        armR.rotation.x = Math.sin(age * 3.2) * 0.55;
+        armL.rotation.x = Math.sin(age * 3.2 + 0.4) * 0.15;
+      }
       head.position.y = 0.86 + idle * 0.4;
       shadow.scale.setScalar(1 - idle * 1.2);
       shadowMat.opacity = 1;

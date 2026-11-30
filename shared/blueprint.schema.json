@@ -19,7 +19,11 @@
       "additionalProperties": { "type": "number", "minimum": -8, "maximum": 12 },
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,20}$" }
     },
-    "behaviour": { "enum": ["sway", "follow_path"] }
+    "behaviour": { "enum": ["sway", "follow_path"] },
+    "behaviours": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/animate" }
+    }
   },
   "$defs": {
     "primitive": {
@@ -34,7 +38,21 @@
         "colour": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "foliage": { "type": "boolean" },
         "emissive": { "type": "boolean" },
-        "layer": { "type": "integer", "minimum": 1, "maximum": 8 }
+        "layer": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "animate": { "$ref": "#/$defs/animate" }
+      }
+    },
+    "animate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["sway", "swing", "spin", "bob", "flicker", "pulse"] },
+        "amplitude": { "type": "number", "minimum": 0, "maximum": 2 },
+        "speed": { "type": "number", "minimum": 0, "maximum": 8 },
+        "axis": { "enum": ["x", "y", "z"] },
+        "pivot": { "$ref": "#/$defs/triple" },
+        "index": { "type": "integer", "minimum": 0 }
       }
     },
     "triple": {

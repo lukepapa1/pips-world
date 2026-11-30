@@ -68,6 +68,7 @@ export function designBlueprint(name: string, raw: unknown, tick: number, why?: 
   if (HOUSES.has(name)) return { result: "The houses already have their own shape.", kind: null };
   const checked = validateBlueprint(specInput);
   if ("error" in checked) return { result: checked.error, kind: null };
+  const warning = checked.warnings.length > 0 ? ` ${checked.warnings.join(" ")}` : "";
   const previous = latestBlueprint(name);
   const version = (previous?.version ?? 0) + 1;
   const approval = blueprintApprovalRequired();
@@ -91,12 +92,12 @@ export function designBlueprint(name: string, raw: unknown, tick: number, why?: 
   }
   if (approval) {
     return {
-      result: `${name} version ${version} is waiting for approval. The live version is unchanged. You can preview_blueprint to look at it.`,
+      result: `${name} version ${version} is waiting for approval. The live version is unchanged. You can preview_blueprint to look at it.${warning}`,
       kind: "blueprint",
     };
   }
   return {
-    result: `${name} version ${version} is live. Every object using ${name} now uses this version.`,
+    result: `${name} version ${version} is live. Every object using ${name} now uses this version.${warning}`,
     kind: "blueprint",
   };
 }

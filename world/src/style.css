@@ -850,6 +850,7 @@ body.is-paused #scene { filter: saturate(0.72); }
   text-align: left;
   background: rgba(255, 250, 242, 0.7);
 }
+.creation-card:has(img) .thumb-fallback { display: none; }
 .creation-card img,
 .thumb-fallback,
 .creation-hero,
@@ -862,6 +863,14 @@ body.is-paused #scene { filter: saturate(0.72); }
 .thumb-fallback {
   display: grid;
   place-items: center;
+  color: var(--ink-soft, #5c5146);
+  font-weight: 700;
+}
+.pip-progress {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 3px rgba(255, 250, 243, 0.8);
 }
 .compare { position: relative; }
 .compare .after {

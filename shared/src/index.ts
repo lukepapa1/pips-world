@@ -57,17 +57,21 @@ export { sampleTraitsView } from "./traitsSample.js";
 
 export type { BuildAction, BuildableType, PlaceType, WorldObject } from "./objects.js";
 export type {
+  AnimationType,
   BlueprintBehaviour,
+  BlueprintMotion,
   BlueprintPrimitive,
   BlueprintRecord,
   BlueprintSpec,
   BlueprintStatus,
   PathPoint,
   PathRecord,
+  PrimitiveAnimate,
   PrimitiveShape,
   Vec3,
 } from "./blueprint.js";
 export {
+  ANIMATIONS,
   BEHAVIOURS,
   MAX_PRIMITIVES,
   PRIMITIVES,
@@ -77,6 +81,7 @@ export {
   isPathRecord,
   liveSpec,
   resolveSpec,
+  specBaseY,
   styleParameters,
   validateBlueprint,
 } from "./blueprint.js";
@@ -193,6 +198,8 @@ export {
   DISCOVERY_CELL,
   REVEAL_RADIUS,
   TRAVEL_UNITS_PER_TICK,
+  VILLAGE_BLEND,
+  VILLAGE_CORE,
   VILLAGE_ZONE,
   WORLD_HALF,
   WORLD_SIZE,
@@ -200,12 +207,17 @@ export {
   cellOf,
   cellsInRadius,
   clampToWorld,
+  groundHeightAt,
   inVillage,
   journeyPoint,
   sampleLand,
+  setGroundFloors,
   shoreX,
+  smoothstep,
   travelTicks,
 } from "./land.js";
+export { SLOPE_LIMIT, seatPlacement } from "./seat.js";
+export type { Seat } from "./seat.js";
 export type { PlaceDef, PointOfInterest } from "./places.js";
 export { PLACES, VILLAGE_PLACE, nearestPlaces, placeById, placeByQuery, pointOf, routeOf } from "./places.js";
 export {

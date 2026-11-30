@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { cellKey, cellOf, sampleLand, travelTicks } from "@pips/shared";
+import { cellKey, cellOf, groundHeightAt, sampleLand, seatPlacement, travelTicks } from "@pips/shared";
 
 test("the village is flat and the heightmap stays continuous", () => {
   assert.equal(sampleLand(0, 0).height, 0);
@@ -12,6 +12,22 @@ test("the village is flat and the heightmap stays continuous", () => {
   const b = sampleLand(82, 21);
   assert.ok(Math.abs(a.height - b.height) < 4);
   assert.ok(sampleLand(200, 0).water || sampleLand(200, 0).biome === "beach");
+});
+
+test("the village blends outward and a buried box is lifted", () => {
+  assert.equal(groundHeightAt(0, 0), 0);
+  assert.equal(sampleLand(30, 0).height, 0);
+  const mid = Math.abs(sampleLand(50, 0).height);
+  const outer = Math.abs(sampleLand(70, 0).height);
+  if (outer > 0.2) assert.ok(mid < outer);
+  const buried = {
+    primitives: [
+      { shape: "box" as const, size: [0.4, 0.4, 0.4] as [number, number, number], position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], colour: "#888888" },
+    ],
+  };
+  const seated = seatPlacement(buried, 1, 1, 0);
+  assert.ok("y" in seated);
+  if ("y" in seated) assert.ok(seated.y > 0.15);
 });
 
 test("travel takes a tick per forty units, and a reset clears what he has seen", async () => {

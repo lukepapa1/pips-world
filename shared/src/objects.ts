@@ -40,6 +40,8 @@ export type WorldObject = {
   blueprint: string | null;
   /** Named path used when the blueprint behaviour is follow_path. */
   path: string | null;
+  /** World height of the blueprint origin, so the base sits on the ground. */
+  y: number;
   createdBy: "world" | "pip";
   createdAt: string;
 };
@@ -118,6 +120,7 @@ export function starterObjects(): WorldObject[] {
       style: "",
       blueprint: null,
       path: null,
+      y: 0,
       createdBy: "world" as const,
       createdAt: SEED_AT,
     };
@@ -151,6 +154,7 @@ export function starterObjects(): WorldObject[] {
       style: `${crown}:${spec.scale.toFixed(3)}:${slot}`,
       blueprint: "tree",
       path: null,
+      y: 0,
       createdBy: "world",
       createdAt: SEED_AT,
     });
@@ -163,7 +167,7 @@ export function isWorldObject(value: unknown): value is WorldObject {
   const row = value as Partial<WorldObject>;
   if (typeof row.id !== "string" || typeof row.type !== "string") return false;
   if (!/^[a-z][a-z0-9_]{0,31}$/.test(row.type)) return false;
-  if (typeof row.x !== "number" || typeof row.z !== "number") return false;
+  if (typeof row.x !== "number" || typeof row.z !== "number" || typeof row.y !== "number") return false;
   if (typeof row.rotation !== "number" || typeof row.style !== "string") return false;
   if (!(row.blueprint === null || (typeof row.blueprint === "string" && /^[a-z][a-z0-9_]{0,31}$/.test(row.blueprint)))) {
     return false;

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { resolveSpec, type BlueprintSpec } from "@pips/shared";
+import { resolveSpec, type BlueprintSpec, type PrimitiveAnimate } from "@pips/shared";
 import { makeBuildingMesh } from "./buildingMesh";
 
 function geometryFor(shape: BlueprintSpec["primitives"][number]["shape"], size: [number, number, number]): THREE.BufferGeometry {
@@ -27,6 +27,7 @@ export function makeBlueprintMesh(spec: BlueprintSpec, style: string, options: {
   const { scale, slot } = instanceScale(style);
   const group = new THREE.Group();
   const leaves: THREE.Mesh[] = [];
+  const motions: { mesh: THREE.Mesh; animate: PrimitiveAnimate; position: THREE.Vector3; rotation: THREE.Euler; scale: THREE.Vector3 }[] = [];
   for (const primitive of resolved.primitives) {
     const material = new THREE.MeshStandardMaterial({
       color: primitive.colour,
@@ -46,11 +47,25 @@ export function makeBlueprintMesh(spec: BlueprintSpec, style: string, options: {
       leaves.push(item);
     }
     if (primitive.emissive) item.name = "bulb";
+    if (primitive.animate) {
+      motions.push({
+        mesh: item,
+        animate: primitive.animate,
+        position: item.position.clone(),
+        rotation: item.rotation.clone(),
+        scale: item.scale.clone(),
+      });
+    }
     group.add(item);
   }
   group.userData.leaves = leaves;
+  group.userData.motions = motions;
   if (scale !== 1) group.scale.setScalar(scale);
-  if (resolved.behaviour === "sway") group.userData.seed = slot * 2.1 + scale;
+  if (resolved.behaviour === "sway" || resolved.behaviours?.some((motion) => motion.type === "sway")) {
+    group.userData.seed = slot * 2.1 + scale;
+  }
+  const spin = resolved.behaviours?.find((motion) => motion.type === "spin");
+  if (spin) group.userData.spin = spin.speed ?? 1;
   if (resolved.behaviour === "follow_path") {
     const speed = resolved.parameters?.speed;
     group.userData.follow = true;

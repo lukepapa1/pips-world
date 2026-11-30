@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MOUSE, TOUCH } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { clampToWorld, fromTemplate, sampleLand, type BuildingId, type Pictogram } from "@pips/shared";
+import { STARTER_BLUEPRINTS, clampToWorld, fromTemplate, groundHeightAt, seatPlacement, setGroundFloors, type BlueprintRecord, type BuildingId, type Pictogram } from "@pips/shared";
 import { makeBuildingMesh, setCutaway, setWindowsGlow } from "./buildingMesh";
 import type { ClientState } from "../state";
 import { getState } from "../state";
@@ -11,6 +11,7 @@ import { createAtmosphere } from "./atmosphere";
 import { createLife } from "./life";
 import { createSeasonFx } from "./seasonFx";
 import { createPip } from "./pip";
+import { createWork } from "./work";
 import { loadQuality, saveQuality, type Quality } from "./quality";
 import { actionOf, createVillage, type WorldAction } from "./village";
 import { createTerrain } from "./terrain";
@@ -22,6 +23,7 @@ export type SceneHandle = {
   setChat(open: boolean, reply: string | null): void;
   setMood(pictogram: Pictogram | null): void;
   frameBuilding(id: BuildingId): void;
+  watch(on: boolean): void;
   dispose(): void;
 };
 
@@ -63,6 +65,15 @@ export function mountScene(
   const seasonFx = createSeasonFx(scene, quality);
   seasonFx.setQuality(quality);
   const pip = createPip();
+  const work = createWork();
+  let watching = false;
+  let placed = false;
+
+  function settlePip(point: THREE.Vector3, face: THREE.Vector3, jump: boolean): void {
+    if (jump && !placed) pip.placeAt(point, face);
+    else pip.walkTo(point, face);
+    placed = true;
+  }
   scene.add(pip.group);
   const mechanicMarkers = createMechanicMarkers(scene);
 
@@ -273,6 +284,8 @@ export function mountScene(
 
   const leaveButton = document.getElementById("leave-building");
   const findButton = document.getElementById("find-pip");
+  const watchButton = document.getElementById("watch-pip");
+  const watchSheet = document.getElementById("watch-pip-sheet");
   let entered: string | null = null;
   const savedCam = new THREE.Vector3();
   const savedTarget = new THREE.Vector3();
@@ -415,14 +428,23 @@ export function mountScene(
 
   const onLeave = () => leaveBuilding();
   const onFind = () => findPip();
+  const onWatch = () => {
+    watching = !watching;
+    watchButton?.setAttribute("aria-pressed", watching ? "true" : "false");
+    watchSheet?.setAttribute("aria-pressed", watching ? "true" : "false");
+    if (watching) findPip();
+  };
   leaveButton?.addEventListener("click", onLeave);
   findButton?.addEventListener("click", onFind);
+  watchButton?.addEventListener("click", onWatch);
+  watchSheet?.addEventListener("click", onWatch);
 
   function sendPip(id: BuildingId, jump: boolean): void {
     const spot = village.stands[id];
     if (!spot) return;
-    if (jump) {
+    if (jump && !placed) {
       pip.placeAt(spot.inside, spot.door);
+      placed = true;
       lastPlace = id;
       goal = id;
       return;
@@ -480,7 +502,27 @@ export function mountScene(
       if (homeGoal) sendPip(homeGoal, false);
     }
     if (chatting) pip.aim(camera.position);
-    pip.update(dt);
+    const pipGround = new THREE.Vector3();
+    pip.group.getWorldPosition(pipGround);
+    pip.update(dt, groundHeightAt(pipGround.x, pipGround.z));
+    work.update({
+      pip,
+      enter: (id) => sendPip(id, false),
+      walk: (x, z) => {
+        const point = new THREE.Vector3(x, groundHeightAt(x, z), z);
+        goal = null;
+        pip.walkTo(point, point.clone().add(new THREE.Vector3(0, 0, 1)));
+      },
+      rise: (id) => village.rise(id),
+      working: (id) => village.setWorking(id),
+    });
+    if (watching && !glide) {
+      const follow = new THREE.Vector3();
+      pip.group.getWorldPosition(follow);
+      const desired = follow.clone().add(new THREE.Vector3(3.4, 2.6, 4.4));
+      camera.position.lerp(desired, 1 - Math.exp(-dt * 2.4));
+      controls.target.lerp(follow.clone().setY(follow.y + 0.7), 1 - Math.exp(-dt * 2.4));
+    }
     const pipAt = new THREE.Vector3();
     pip.group.getWorldPosition(pipAt);
     const world = getState().world;
@@ -611,6 +653,72 @@ export function mountScene(
           controls.update();
         }
       },
+      cam(px: number, py: number, pz: number, tx: number, ty: number, tz: number) {
+        camera.position.set(px, py, pz);
+        controls.target.set(tx, ty, tz);
+        controls.update();
+      },
+      hours(hour: number) {
+        atmosphere.holdHours(hour);
+      },
+      placePip(x: number, z: number) {
+        const point = new THREE.Vector3(x, groundHeightAt(x, z), z);
+        pip.placeAt(point, point.clone().add(new THREE.Vector3(0, 0, 1)));
+        placed = true;
+      },
+      walkPip(x: number, z: number) {
+        const point = new THREE.Vector3(x, groundHeightAt(x, z), z);
+        pip.walkTo(point, point.clone().add(new THREE.Vector3(0, 0, 1)));
+        placed = true;
+      },
+      work(kind: "build" | "paint" | "read" | "journey") {
+        if (kind === "build") {
+          pip.placeAt(new THREE.Vector3(2.2, groundHeightAt(2.2, 1.4), 1.4), new THREE.Vector3(3, 0, 1.4));
+          pip.setWork("Building a bench", "hammer", 0.45);
+          village.setWorking(null);
+        } else if (kind === "paint") {
+          sendPip("workshop", true);
+          pip.setWork("Painting", "brush", 0.6);
+          village.setWorking("workshop");
+        } else if (kind === "read") {
+          sendPip("library", true);
+          pip.setWork("Reading", "book", 0.4);
+          village.setWorking("library");
+        } else {
+          const x = 28;
+          const z = 18;
+          pip.placeAt(new THREE.Vector3(x, groundHeightAt(x, z), z), new THREE.Vector3(x + 1, 0, z));
+          pip.setWork("Exploring Mirror Lake", "magnifier", 0.35);
+        }
+      },
+      slopeProps(spots: { type: string; x: number; z: number }[]) {
+        const records: BlueprintRecord[] = STARTER_BLUEPRINTS.map((item) => ({
+          name: item.name,
+          version: 1,
+          spec: item.spec,
+          status: "live",
+          createdBy: "world",
+          createdAt: "2020-01-01T00:00:00.000Z",
+        }));
+        const items = spots.map((spot, index) => {
+          const spec = records.find((record) => record.name === spot.type)?.spec;
+          const seated = spec ? seatPlacement(spec, spot.x, spot.z, 0.4, { allowSteep: true }) : null;
+          return {
+            id: `review-${index}`,
+            type: spot.type,
+            x: spot.x,
+            z: spot.z,
+            y: seated && "y" in seated ? seated.y : groundHeightAt(spot.x, spot.z),
+            rotation: 0.4,
+            style: "",
+            blueprint: spot.type,
+            path: null,
+            createdBy: "pip" as const,
+            createdAt: "2026-11-30T00:00:00.000Z",
+          };
+        });
+        village.syncObjects(items, records, []);
+      },
       setMechanics(markers: { id: string; kind: "station" | "spawn" | "creature" | "job"; x: number; z: number; icon: string; label: string; tint: string }[]) {
         mechanicMarkers.sync(markers);
         const station = markers.find((marker) => marker.kind === "station") ?? markers[0];
@@ -625,6 +733,11 @@ export function mountScene(
 
   return {
     frameBuilding,
+    watch(on: boolean) {
+      watching = on;
+      watchButton?.setAttribute("aria-pressed", on ? "true" : "false");
+      if (on) findPip();
+    },
     setMood(pictogram) {
       pip.setMood(pictogram);
     },
@@ -650,6 +763,22 @@ export function mountScene(
       pip.setPaused(state.paused);
       village.setBrowsing(state.browsing !== null);
       village.syncObjects(state.objects, state.blueprints, state.paths);
+      const floors = (Object.keys(village.stands) as BuildingId[]).map((id) => {
+        const spot = village.stands[id];
+        return { x: spot.inside.x, z: spot.inside.z, radius: 0.9, y: spot.inside.y };
+      });
+      setGroundFloors(floors);
+      work.sync(state, {
+        pip,
+        enter: (id) => sendPip(id, false),
+        walk: (x, z) => {
+          const point = new THREE.Vector3(x, groundHeightAt(x, z), z);
+          goal = null;
+          pip.walkTo(point, point.clone().add(new THREE.Vector3(0, 0, 1)));
+        },
+        rise: (id) => village.rise(id),
+        working: (id) => village.setWorking(id),
+      });
       const season = state.world?.season;
       const roomSeason = season === "spring" || season === "summer" || season === "autumn" || season === "winter" ? season : "summer";
       const plan = state.growth?.plans.find((item) => item.ticksDone < item.plannedTicks) ?? state.growth?.plans[0];
@@ -676,20 +805,17 @@ export function mountScene(
       if (state.placement === "none") return;
       const away = Math.hypot(state.land.x, state.land.z) > 8 || (state.land.journey?.status === "traveling");
       if (away) {
-        const height = sampleLand(state.land.x, state.land.z).height;
-        const point = new THREE.Vector3(state.land.x, height, state.land.z);
+        const point = new THREE.Vector3(state.land.x, groundHeightAt(state.land.x, state.land.z), state.land.z);
         const face = point.clone().add(new THREE.Vector3(0, 0, 1));
         goal = null;
-        if (state.placement === "jump") pip.placeAt(point, face);
-        else pip.walkTo(point, face);
+        settlePip(point, face, state.placement === "jump");
         return;
       }
       if (state.wander) {
-        const point = new THREE.Vector3(state.wander.x, 0, state.wander.z);
+        const point = new THREE.Vector3(state.wander.x, groundHeightAt(state.wander.x, state.wander.z), state.wander.z);
         const face = new THREE.Vector3(state.wander.x, 0, state.wander.z + 1);
         goal = null;
-        if (state.placement === "jump") pip.placeAt(point, face);
-        else pip.walkTo(point, face);
+        settlePip(point, face, state.placement === "jump");
         return;
       }
       if (!state.pipAt) return;
@@ -707,6 +833,8 @@ export function mountScene(
       qualityButton?.removeEventListener("click", onQuality);
       leaveButton?.removeEventListener("click", onLeave);
       findButton?.removeEventListener("click", onFind);
+      watchButton?.removeEventListener("click", onWatch);
+      watchSheet?.removeEventListener("click", onWatch);
       controls.dispose();
       renderer.dispose();
     },

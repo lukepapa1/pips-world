@@ -51,6 +51,44 @@ test("validator rejects code, unknown shapes, overflow, and bad colour", () => {
   assert.match(errorOf({ primitives: [primitive({ size: [9, 0.2, 0.2] })] }), /size/);
 });
 
+test("a primitive behaviour becomes animate instead of a rejection", () => {
+  const checked = validateBlueprint({
+    primitives: [
+      primitive(),
+      primitive({
+        behaviour: { type: "sway", amplitude: 0.2, speed: 1.4, axis: "z", pivot: [0, 0.2, 0] },
+      }),
+    ],
+  });
+  assert.ok("spec" in checked);
+  assert.equal(checked.spec.primitives[1]?.animate?.type, "sway");
+  assert.equal(checked.spec.primitives[1]?.animate?.amplitude, 0.2);
+  assert.match(checked.warnings.join(" "), /animate/);
+});
+
+test("behavior, behaviours, and a wind-chime sway are accepted", () => {
+  const checked = validateBlueprint({
+    behavior: "spin",
+    behaviours: [{ index: 0, type: "swing", amplitude: 0.15, speed: 1, axis: "x" }],
+    primitives: [
+      primitive({ shape: "cylinder", size: [0.08, 0.06, 0.08], position: [0, 1.15, 0], colour: "#c6a15b" }),
+      primitive({ shape: "cylinder", size: [0.02, 0.5, 0.02], position: [0.1, 0.82, 0], colour: "#d7d2c8", animate: { type: "sway", amplitude: 0.2, speed: 1.4, axis: "z", pivot: [0, 0.25, 0] } }),
+    ],
+  });
+  assert.ok("spec" in checked);
+  assert.equal(checked.spec.behaviours?.[0]?.type, "spin");
+  assert.equal(checked.spec.primitives[0]?.animate?.type, "swing");
+  assert.equal(checked.spec.primitives[1]?.animate?.type, "sway");
+});
+
+test("an unknown field names what arrived, what is allowed, and an example", () => {
+  const message = errorOf({ primitives: [primitive({ wobble: true })] });
+  assert.match(message, /wobble/);
+  assert.match(message, /Allowed fields/);
+  assert.match(message, /animate/);
+  assert.match(message, /Example/);
+});
+
 test("height scales the tree and canopy_layers hides the upper cone", () => {
   const spec = {
     behaviour: "sway" as const,

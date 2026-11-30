@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { authRequired } from "./auth.js";
 import { startChatWatch, stopChatWatch } from "./chat.js";
+import { rebuildThumbnails } from "./creations.js";
 import { closeDatabase, databasePath, openDatabase } from "./db.js";
 import { applyOwnerTimezone } from "./clock.js";
 import { loadRuntimeConfig } from "./runtimeConfig.js";
@@ -30,6 +31,7 @@ if (process.env.NODE_ENV === "production" && !fs.existsSync(path.join(worldDistD
 
 ensureDataDirs();
 openDatabase();
+rebuildThumbnails();
 initTickFromDb();
 console.log(`Database ${databasePath()}`);
 console.log(`Memory ${memoryDir()}`);

@@ -1,8 +1,11 @@
-import { PLACES } from "./places.js";
+import { PLACES, routeOf } from "./places.js";
 
 export const WORLD_SIZE = 600;
 export const WORLD_HALF = WORLD_SIZE / 2;
 export const VILLAGE_ZONE = 36;
+/** Flat village green. The blend ring runs from here out to VILLAGE_BLEND. */
+export const VILLAGE_CORE = 40;
+export const VILLAGE_BLEND = 60;
 export const DISCOVERY_CELL = 20;
 export const TRAVEL_UNITS_PER_TICK = 40;
 export const REVEAL_RADIUS = 22;
@@ -32,6 +35,46 @@ const RGB: Record<Biome, [number, number, number]> = {
 
 function fade(t: number): number {
   return t * t * (3 - 2 * t);
+}
+
+export function smoothstep(edge0: number, edge1: number, value: number): number {
+  const span = edge1 - edge0;
+  if (span <= 0) return value >= edge1 ? 1 : 0;
+  const t = Math.min(1, Math.max(0, (value - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
+
+const VILLAGE_RGB: [number, number, number] = [0.45, 0.62, 0.34];
+
+type FloorPatch = { x: number; z: number; radius: number; y: number };
+let floors: FloorPatch[] = [];
+
+/** Interior floors Pip can stand on. The world registers these from placed buildings. */
+export function setGroundFloors(next: FloorPatch[]): void {
+  floors = next;
+}
+
+const ROUTES = PLACES.map((place) => routeOf(place));
+
+function segmentDistance(x: number, z: number, a: { x: number; z: number }, b: { x: number; z: number }): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1e-6) return Math.hypot(x - a.x, z - a.z);
+  const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2));
+  return Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+}
+
+function onRoute(x: number, z: number, reach: number): boolean {
+  for (const route of ROUTES) {
+    for (let index = 0; index < route.length - 1; index += 1) {
+      const a = route[index];
+      const b = route[index + 1];
+      if (!a || !b) continue;
+      if (segmentDistance(x, z, a, b) <= reach) return true;
+    }
+  }
+  return false;
 }
 
 function hash2(ix: number, iz: number): number {
@@ -136,8 +179,9 @@ export function sampleLand(x: number, z: number): LandSample {
     height = Math.min(height, -0.45);
     if (lake < 16.5) water = true;
   }
-  if (dist < VILLAGE_ZONE) height = 0;
-  else if (dist < VILLAGE_ZONE + 16) height *= (dist - VILLAGE_ZONE) / 16;
+  const openHeight = height;
+  if (dist <= VILLAGE_CORE) height = 0;
+  else if (dist < VILLAGE_BLEND) height = openHeight * smoothstep(VILLAGE_CORE, VILLAGE_BLEND, dist);
   height = Math.max(-1.4, Math.min(15, height));
 
   let biome: Biome = "meadow";
@@ -157,14 +201,44 @@ export function sampleLand(x: number, z: number): LandSample {
 
   const tint = 0.94 + (hash2(Math.floor(x * 0.5), Math.floor(z * 0.5)) - 0.5) * 0.1;
   const rgb = RGB[biome];
+  let r = rgb[0] * tint;
+  let g = rgb[1] * tint;
+  let b = rgb[2] * tint;
+  if (dist < VILLAGE_BLEND && !water) {
+    const blend = dist <= VILLAGE_CORE ? 0 : smoothstep(VILLAGE_CORE, VILLAGE_BLEND, dist);
+    const speck = hash2(Math.floor(x * 0.85), Math.floor(z * 0.85));
+    const vr = VILLAGE_RGB[0] * (0.9 + speck * 0.16);
+    const vg = VILLAGE_RGB[1] * (0.9 + speck * 0.16);
+    const vb = VILLAGE_RGB[2] * (0.9 + speck * 0.16);
+    r = vr + (r - vr) * blend;
+    g = vg + (g - vg) * blend;
+    b = vb + (b - vb) * blend;
+  }
   return {
     height,
     biome,
     water: biome === "lake" && (water || x > shore),
-    r: rgb[0] * tint,
-    g: rgb[1] * tint,
-    b: rgb[2] * tint,
+    r,
+    g,
+    b,
   };
+}
+
+/**
+ * Surface a person or object stands on: the flat village, the blended heightmap,
+ * a path or bridge deck, and a registered building floor.
+ */
+export function groundHeightAt(x: number, z: number): number {
+  const sample = sampleLand(x, z);
+  let height = sample.height;
+  const dist = Math.hypot(x, z);
+  if (dist > VILLAGE_CORE - 6 && onRoute(x, z, sample.water ? 1.15 : 0.7)) {
+    height = sample.water ? Math.max(height, 0.53) : Math.max(height, sample.height + 0.08);
+  }
+  for (const floor of floors) {
+    if (Math.hypot(x - floor.x, z - floor.z) <= floor.radius) height = Math.max(height, floor.y);
+  }
+  return height;
 }
 
 export type LandJourney = {
