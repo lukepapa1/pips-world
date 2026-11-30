@@ -54,6 +54,7 @@ import { clipDiary, joinSections } from "./tickContext.js";
 import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentDecision } from "./growth.js";
 import { currentModel } from "./llm.js";
+import { mechanicsBrief, runMechanicsTick } from "./mechanics.js";
 
 export type TickOptions = {
   morning?: boolean;
@@ -77,7 +78,9 @@ build places, moves, or removes something by blueprint name, only in the village
 
 The world is large and mostly unexplored. The village is the flat ground at the centre. You can go where your curiosity leads. look_around tells you where you are. travel_to starts a walk, and distance costs about one tick per 40 units. You can travel_to a nearer place to break the trip into stops. inspect reads a point of interest. return_home starts the walk back, and you can come home at any point. name_place keeps your own note for a place you have reached. At the end of the day you are walked home to sleep unless you call stay_out. claim_site asks to build outside the village, and only rarely. Keep requests rare.
 
-propose_mechanic and request file something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
+request files something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
+
+You can invent a small thing to do from your own interests. A mechanic is JSON, not code: resources with names and icons, a station that runs a recipe, a spawner, a creature, your inventory, and a world stock. Keep it small and charming. You may be inspired by a real game or activity, but do not copy its name, its rules, or its pieces. propose_mechanic(name, spec, reason) saves a draft. test_mechanic(name, ticks) runs that draft in a staging copy and, when the test is clean, asks to add it to the village. It stays a draft until that is approved. list_mechanics and inspect_mechanic read them. interact(station) starts a recipe when you are standing next to a live station. The result goes into your inventory and your diary. You cannot change your limits, caps, approvals, or settings. A mechanic cannot spend money, file a request, publish, or use the network.
 
 If a tool fails, use the corrected example once. If it fails again, stop, call report_problem, and do something else. A tool failure is a system problem, not your fault.
 
@@ -234,6 +237,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
       },
       { title: "Live blueprints:", body: names.join(", ") },
       { title: "", body: exploreBrief() },
+      { title: "Mechanics:", body: mechanicsBrief() },
       { title: "", body: unseenNotes() },
     ],
     tokenBudget,
@@ -289,6 +293,7 @@ async function applyTurn(
 function callFailure(name: string, outcome: { result: string; kind: string | null }): string | null {
   if (outcome.kind) return null;
   if (name === "list_creations" || name === "open_creation" || name === "search_notes" || name === "my_requests") return null;
+  if (name === "list_mechanics" || name === "inspect_mechanic") return null;
   if (name === "acknowledge_decision" && outcome.result.startsWith("Acknowledged")) return null;
   if (/^(You are already|You already|Note saved|Path )/.test(outcome.result)) return null;
   if (/^Study \S+ (is open|updated|is closed)/.test(outcome.result)) return null;
@@ -407,6 +412,7 @@ async function execute(options: TickOptions): Promise<TickResult> {
   if (options.morning || plan.morning) setSetting("stay_out", "0");
   advanceJourney(tick);
   sweepRequests(tick);
+  kinds.push(...runMechanicsTick(tick));
   const delivered: string[] = [];
   const flags: ToolFlags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
 

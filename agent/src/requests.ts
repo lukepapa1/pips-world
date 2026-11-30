@@ -17,6 +17,12 @@ import { digestLink, notifyOwner } from "./notify.js";
 import { landView, saveClaim } from "./landStore.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 
+let activateMechanic: (target: string, tick: number) => string = () => "That mechanic could not be found.";
+
+export function setMechanicApproval(fn: (target: string, tick: number) => string): void {
+  activateMechanic = fn;
+}
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -129,6 +135,10 @@ function effectFor(row: RequestRow, decision: "approved" | "denied" | "expired",
       return error ? error : "It can be shown publicly.";
     }
     return "It stays in the library.";
+  }
+  if (row.kind === "mechanic") {
+    if (decision !== "approved") return "It stays a draft.";
+    return activateMechanic(row.target, tick);
   }
   if (decision === "approved") return "The owner agreed. Nothing else in the village was changed.";
   return "The owner said no. Nothing in the village was changed.";

@@ -16,6 +16,7 @@ import { finishCreation, libraryView, listCreations, openCreation, saveCreation 
 import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
 import { explainToolError } from "./toolArgs.js";
 import { currentCheckIn } from "./traits.js";
+import { inspectMechanic, interactStation, listMechanics, proposeMechanic, testMechanic } from "./mechanics.js";
 
 const TEXT_MAX = 4000;
 const FILE_MAX = 12_000;
@@ -419,18 +420,64 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "propose_mechanic",
     description:
-      "Ask the owner to approve a mechanic. Say what it is. A similar request already waiting is returned instead. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: propose_mechanic(title=\"A small bell\", detail=\"A bell by the gate.\").",
+      'Save a draft mechanic as JSON. name is lowercase. spec lists resources, stations, spawners, creatures, inventory, and stock. A station may use a live blueprint, or one you include under blueprints. It does not run while it is a draft. Example: propose_mechanic(name="spring_seeds", spec={"resources":[{"id":"seed","name":"Seed","icon":"seed"}],"stations":[],"spawners":[{"id":"spring_seeds","name":"Spring seeds","resource":"seed","every":2,"amount":1,"cap":4,"season":"spring","location":{"x":1,"z":1}}],"creatures":[],"inventory":{"slots":4},"stock":{"capacity":8}}, reason="Seeds in spring.").',
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Short name for the mechanic." },
-        detail: { type: "string", description: "What you want considered." },
-        blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
-        while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
+        name: { type: "string", description: "Mechanic name, lowercase letters and underscores." },
+        spec: { type: "object", description: "The mechanic JSON." },
+        spec_json: { type: "string", description: "The same spec as a JSON string, if you are not sending spec as an object." },
+        reason: { type: "string", description: "Why you want this, in a sentence." },
       },
-      required: ["title", "detail"],
+      required: ["name", "spec", "reason"],
     },
-    required: ["title", "detail"],
+    required: ["name", "spec", "reason"],
+  },
+  {
+    name: "list_mechanics",
+    description: "List your mechanics and whether each one is draft, live, archived, or disabled. Example: list_mechanics().",
+    parameters: { type: "object", properties: {} },
+    required: [],
+  },
+  {
+    name: "test_mechanic",
+    description:
+      'Run a draft mechanic in a staging copy for a number of ticks. When it stays inside its budget, this asks the owner to add it to the village. Example: test_mechanic(name="spring_seeds", ticks=6).',
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Mechanic name." },
+        ticks: { type: "number", description: "How many ticks to run, from 1 to 48." },
+      },
+      required: ["name", "ticks"],
+    },
+    required: ["name", "ticks"],
+  },
+  {
+    name: "inspect_mechanic",
+    description: "Read one mechanic. A live version is the one you get. Example: inspect_mechanic(name=\"spring_seeds\").",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Mechanic name." },
+      },
+      required: ["name"],
+    },
+    required: ["name"],
+  },
+  {
+    name: "interact",
+    description:
+      'Start a recipe at a station you are standing next to. station is the station id. Pass recipe when the station has more than one. Results arrive after the recipe\'s ticks, in your inventory and your diary. Example: interact(station="bed", recipe="sow_lettuce").',
+    parameters: {
+      type: "object",
+      properties: {
+        station: { type: "string", description: "Station id." },
+        recipe: { type: "string", description: "Recipe id, when the station has more than one." },
+      },
+      required: ["station"],
+    },
+    required: ["station"],
   },
   {
     name: "request",
@@ -725,7 +772,15 @@ export async function executeTool(
     case "report_problem":
       return reportProblem(args, tick);
     case "propose_mechanic":
-      return propose("Mechanic", args, tick);
+      return withExample("propose_mechanic", args, proposeMechanic(args, tick));
+    case "test_mechanic":
+      return withExample("test_mechanic", args, testMechanic(args, tick));
+    case "list_mechanics":
+      return listMechanics();
+    case "inspect_mechanic":
+      return inspectMechanic(args);
+    case "interact":
+      return withExample("interact", args, interactStation(args, tick));
     case "request":
       return propose("Request", args, tick);
     case "my_requests":

@@ -40,11 +40,15 @@ export function eventLabel(event: WorldEvent): string {
       return "Finished";
     case "plot":
       return event.payload.action === "unlocked" ? "Opened" : "Explore";
+    case "mechanic":
+    case "workshop":
+      return "Workshop";
   }
 }
 
 export function eventClass(event: WorldEvent): string {
   if (event.kind === "request_decision" || event.kind === "request_decided") return event.payload.decision;
+  if (event.kind === "mechanic" || event.kind === "workshop") return "workshop";
   return event.kind;
 }
 
@@ -112,6 +116,9 @@ export function eventText(event: WorldEvent): string {
     case "plot":
       if (event.payload.action === "unlocked") return `${event.payload.name} opened.`;
       return `Pip walked to the edge of ${event.payload.name}.`;
+    case "mechanic":
+    case "workshop":
+      return event.payload.summary;
   }
 }
 

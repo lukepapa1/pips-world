@@ -87,7 +87,7 @@ function migrate(): void {
     CREATE TABLE IF NOT EXISTS events (
       id TEXT PRIMARY KEY,
       kind TEXT NOT NULL CHECK (kind IN (
-        'move', 'diary', 'journal', 'request', 'request_decision', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot'
+        'move', 'diary', 'journal', 'request', 'request_decision', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot', 'mechanic', 'workshop'
       )),
       tick INTEGER NOT NULL,
       day INTEGER NOT NULL,
@@ -388,6 +388,8 @@ function migrate(): void {
      ON CONFLICT(key) DO NOTHING`,
   ).run();
   widenEventKinds();
+  ensureMechanicEventKind();
+  ensureMechanicTables();
   ensureObjectColumns();
   seedWorld();
   seedBlueprints();
@@ -443,6 +445,88 @@ function ensureRequestShape(): void {
   tx();
 }
 
+const MECHANIC_EVENT_KINDS = `'move', 'diary', 'journal', 'request', 'request_decision', 'request_decided', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot', 'mechanic', 'workshop'`;
+
+function ensureMechanicEventKind(): void {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'`).get() as
+    | { sql: string }
+    | undefined;
+  if (!row || row.sql.includes("'workshop'")) return;
+  const tx = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE events_next (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN (${MECHANIC_EVENT_KINDS})),
+        tick INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        payload TEXT NOT NULL
+      );
+      INSERT INTO events_next (id, kind, tick, day, created_at, payload)
+        SELECT id, kind, tick, day, created_at, payload FROM events;
+      DROP TABLE events;
+      ALTER TABLE events_next RENAME TO events;
+      CREATE INDEX IF NOT EXISTS idx_events_tick ON events(tick);
+    `);
+  });
+  tx();
+}
+
+function ensureMechanicTables(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mechanics (
+      name TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      spec TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('draft', 'live', 'archived', 'disabled')),
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (name, version)
+    );
+
+    CREATE TABLE IF NOT EXISTS mechanic_runtime (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      state TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mechanic_staging (
+      name TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      report TEXT NOT NULL DEFAULT '',
+      shot TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (name, version)
+    );
+  `);
+  ensureMechanicStatus();
+}
+
+function ensureMechanicStatus(): void {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mechanics'`).get() as
+    | { sql: string }
+    | undefined;
+  if (!row || row.sql.includes("'disabled'")) return;
+  const tx = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE mechanics_next (
+        name TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        spec TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft', 'live', 'archived', 'disabled')),
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (name, version)
+      );
+      INSERT INTO mechanics_next (name, version, spec, status, reason, created_at)
+        SELECT name, version, spec, status, reason, created_at FROM mechanics;
+      DROP TABLE mechanics;
+      ALTER TABLE mechanics_next RENAME TO mechanics;
+    `);
+  });
+  tx();
+}
+
 function widenEventKinds(): void {
   const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'`).get() as
     | { sql: string }
@@ -453,7 +537,7 @@ function widenEventKinds(): void {
       CREATE TABLE events_next (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL CHECK (kind IN (
-          'move', 'diary', 'journal', 'request', 'request_decision', 'request_decided', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot'
+          'move', 'diary', 'journal', 'request', 'request_decision', 'request_decided', 'pause', 'resume', 'season_change', 'chat', 'browse', 'build', 'blueprint', 'creation_started', 'creation_updated', 'creation_finished', 'plot', 'mechanic', 'workshop'
         )),
         tick INTEGER NOT NULL,
         day INTEGER NOT NULL,
@@ -861,6 +945,10 @@ export function tickContextDecisions(tick: number): string[] {
   }
 }
 
+export function updateRequestBody(id: string, body: string): void {
+  sqlite().prepare(`UPDATE requests SET body = ? WHERE id = ? AND status = 'waiting'`).run(body.slice(0, 2000), id);
+}
+
 export function patchRequest(
   id: string,
   patch: {
@@ -1084,6 +1172,8 @@ function persist(event: WorldEvent): void {
     case "creation_updated":
     case "creation_finished":
     case "plot":
+    case "mechanic":
+    case "workshop":
       break;
   }
 }

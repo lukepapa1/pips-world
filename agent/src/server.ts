@@ -67,6 +67,8 @@ import {
   zipVersion,
 } from "./creations.js";
 import { rescheduleTick } from "./schedule.js";
+import { mechanicView, rollbackMechanic } from "./mechanics.js";
+import { workshopShotFile } from "./workshopShot.js";
 
 function snapshot(): SnapshotMessage {
   const tick = Math.max(currentTick(), maxTick());
@@ -90,6 +92,7 @@ function snapshot(): SnapshotMessage {
     plots: [],
     land: landView(),
     displays: listDisplays(),
+    mechanics: mechanicView(),
   };
 }
 
@@ -152,6 +155,14 @@ function parseClientMessage(raw: string): ClientMessage | null {
     Number.isInteger(message.version)
   ) {
     return { type: "revert_memory", file: message.file, version: message.version };
+  }
+  if (
+    message.type === "rollback_mechanic" &&
+    typeof message.name === "string" &&
+    typeof message.version === "number" &&
+    Number.isInteger(message.version)
+  ) {
+    return { type: "rollback_mechanic", name: message.name, version: message.version };
   }
   if (
     (message.type === "rollback_blueprint" || message.type === "approve_blueprint") &&
@@ -445,6 +456,18 @@ export function startServer(): http.Server {
       sendJson(res, 401, { ok: false, message: "Login required." });
       return;
     }
+    if (req.method === "GET" && pathname === "/api/workshop-shot") {
+      const params = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+      const file = workshopShotFile(params.get("name") ?? "", Number(params.get("version")));
+      if (!file) {
+        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+      fs.createReadStream(file).pipe(res);
+      return;
+    }
     if (req.method === "GET" && serveCreation(pathname, res)) return;
     if (req.method === "GET" && (pathname === "/api/overview" || pathname === "/public/overview")) {
       if (pathname === "/public/overview" && !publicOverviewEnabled()) {
@@ -689,6 +712,11 @@ export function startServer(): http.Server {
         }
         if (file === "identity.md") rememberIdentity(before, body);
         broadcast({ type: "memory_reverted", file: message.file, version: message.version });
+        return;
+      }
+      if (message.type === "rollback_mechanic") {
+        const error = rollbackMechanic(message.name, message.version, tick);
+        if (error) socket.send(JSON.stringify({ type: "error", message: error }));
         return;
       }
       if (message.type === "rollback_blueprint" || message.type === "approve_blueprint") {

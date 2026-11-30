@@ -218,12 +218,17 @@ function feedMarkup(state: ClientState): string {
       html += `<p class="feed-day">${esc(villageDayLabel(event.createdAt))}</p>`;
     }
     const when = formatWhen(event.createdAt);
+    const rollback =
+      event.kind === "workshop" && event.payload.action === "approve" && event.payload.rollbackVersion !== null
+        ? `<button type="button" class="ghost" data-rollback-mechanic="${esc(event.payload.name)}" data-version="${event.payload.rollbackVersion}">Roll back to version ${event.payload.rollbackVersion}</button>`
+        : "";
     html += `<article class="feed-item ${eventClass(event)}">
       <header>
         <span class="chip">${esc(eventLabel(event))}</span>
         <time datetime="${esc(event.createdAt)}" title="${esc(when.title)}">${esc(when.time)}</time>
       </header>
       <p>${esc(eventText(event))}</p>
+      ${rollback ? `<div class="row-actions">${rollback}</div>` : ""}
     </article>`;
   }
   return html;
@@ -1259,9 +1264,24 @@ export function createUI(
   pull(mailboxBody, refreshLive);
   pull(overviewBody, refreshLive);
   pull(creationsBody, refreshLive);
+  const rollBackMechanic = (target: Element): boolean => {
+    const button = target.closest("button[data-rollback-mechanic]");
+    if (!(button instanceof HTMLButtonElement)) return false;
+    const name = button.dataset.rollbackMechanic;
+    const version = Number(button.dataset.version);
+    if (!name || !Number.isInteger(version)) return true;
+    if (!send({ type: "rollback_mechanic", name, version })) showToast("Not connected.");
+    return true;
+  };
+  feedList.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    rollBackMechanic(target);
+  });
   mailboxBody.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (rollBackMechanic(target)) return;
     const button = target.closest("button[data-decision]");
     if (!(button instanceof HTMLButtonElement)) return;
     const requestId = button.dataset.id;

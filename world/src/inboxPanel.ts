@@ -4,6 +4,27 @@ function esc(value: string): string {
   return value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] ?? char);
 }
 
+function mechanicTarget(target: string): { name: string; version: number } | null {
+  const match = /^([a-z][a-z0-9_]{0,31})@(\d+)$/.exec(target);
+  if (!match?.[1] || !match[2]) return null;
+  return { name: match[1], version: Number(match[2]) };
+}
+
+function workshopShot(request: ClientState["requests"][number]): string {
+  if (request.kind !== "mechanic") return "";
+  const target = mechanicTarget(request.target);
+  if (!target) return "";
+  return `<img class="workshop-shot" src="/api/workshop-shot?name=${esc(target.name)}&version=${target.version}" alt="Staging test of ${esc(target.name)}">`;
+}
+
+function workshopRollback(request: ClientState["requests"][number]): string {
+  if (request.kind !== "mechanic" || request.status !== "approved") return "";
+  const target = mechanicTarget(request.target);
+  if (!target || target.version < 2) return "";
+  const previous = target.version - 1;
+  return `<div class="row-actions"><button type="button" class="ghost" data-rollback-mechanic="${esc(target.name)}" data-version="${previous}">Roll back to version ${previous}</button></div>`;
+}
+
 function coveredByRequest(state: ClientState, name: string, version: number): boolean {
   const target = `${name}@${version}`;
   return state.requests.some((item) => item.status === "waiting" && item.target === target);
@@ -48,11 +69,15 @@ export function inboxMarkup(state: ClientState, connected: boolean): string {
         </div>`
       : "";
     const status = request.status === "waiting" ? "Waiting" : request.status === "approved" ? "Approved" : request.status === "denied" ? "Denied" : "Expired";
+    const shot = workshopShot(request);
+    const rollback = workshopRollback(request);
     cards.push(`<article class="inbox-card request ${esc(request.status)}">
       <div class="inbox-row">
-        <p class="inbox-kind">Request</p>
+        <p class="inbox-kind">${request.kind === "mechanic" ? "Workshop" : "Request"}</p>
         <h3>${esc(request.title)}</h3>
-        <p>${esc(request.body)}</p>
+        <p>${esc(request.body).replaceAll("\n", "<br>")}</p>
+        ${shot}
+        ${rollback}
         ${request.ownerNote ? `<p>Note: ${esc(request.ownerNote)}</p>` : ""}
         ${request.effect ? `<p>${esc(request.effect)}</p>` : ""}
         ${reminder}

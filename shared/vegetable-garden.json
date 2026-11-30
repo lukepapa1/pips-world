@@ -1,0 +1,84 @@
+{
+  "resources": [
+    { "id": "seed", "name": "Seed", "icon": "seed" },
+    { "id": "lettuce", "name": "Lettuce", "icon": "leaf" },
+    { "id": "radish", "name": "Radish", "icon": "root" }
+  ],
+  "stations": [
+    {
+      "id": "bed",
+      "name": "Vegetable bed",
+      "blueprint": "garden_bed",
+      "location": { "x": 1.2, "z": 0.6 },
+      "capacity": 2,
+      "recipes": [
+        {
+          "id": "sow_lettuce",
+          "name": "Sow lettuce",
+          "inputs": [{ "resource": "seed", "count": 1 }],
+          "outputs": [{ "resource": "lettuce", "count": 1 }],
+          "ticks": 3
+        },
+        {
+          "id": "sow_radish",
+          "name": "Sow radish",
+          "inputs": [{ "resource": "seed", "count": 1 }],
+          "outputs": [{ "resource": "radish", "count": 1 }],
+          "ticks": 2
+        }
+      ]
+    }
+  ],
+  "spawners": [
+    {
+      "id": "spring_seeds",
+      "name": "Spring seeds",
+      "resource": "seed",
+      "every": 2,
+      "amount": 1,
+      "cap": 4,
+      "season": "spring",
+      "location": { "x": 1.2, "z": 0.6 }
+    },
+    {
+      "id": "summer_seeds",
+      "name": "Summer seeds",
+      "resource": "seed",
+      "every": 3,
+      "amount": 1,
+      "cap": 3,
+      "season": "summer",
+      "location": { "x": 1.2, "z": 0.6 }
+    },
+    {
+      "id": "autumn_rain",
+      "name": "Autumn rain",
+      "resource": "seed",
+      "every": 2,
+      "amount": 1,
+      "cap": 2,
+      "season": "autumn",
+      "weather": "rain",
+      "location": { "x": 1.2, "z": 0.6 }
+    }
+  ],
+  "creatures": [
+    {
+      "id": "snail",
+      "name": "Snail",
+      "icon": "bug",
+      "behaviour": "wander",
+      "home": { "x": 1.2, "z": 0.6 },
+      "radius": 1.4
+    },
+    {
+      "id": "pill_bug",
+      "name": "Pill bug",
+      "icon": "bug",
+      "behaviour": "rest",
+      "home": { "x": 1.4, "z": 0.8 }
+    }
+  ],
+  "inventory": { "slots": 4 },
+  "stock": { "capacity": 12 }
+}

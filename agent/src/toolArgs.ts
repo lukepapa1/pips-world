@@ -7,6 +7,10 @@ const EXAMPLES: Record<string, string> = {
   save_creation: 'save_creation(type="writing", title="Boat note", body="A wide base stays up.")',
   preview_blueprint: 'preview_blueprint(name="stone_seat")',
   report_problem: 'report_problem(tool="build", what_happened="build failed twice after the example call.")',
+  propose_mechanic:
+    'propose_mechanic(name="spring_seeds", spec_json="{\\"resources\\":[{\\"id\\":\\"seed\\",\\"name\\":\\"Seed\\",\\"icon\\":\\"seed\\"}],\\"stations\\":[],\\"spawners\\":[{\\"id\\":\\"spring_seeds\\",\\"name\\":\\"Spring seeds\\",\\"resource\\":\\"seed\\",\\"every\\":2,\\"amount\\":1,\\"cap\\":4,\\"season\\":\\"spring\\",\\"location\\":{\\"x\\":1,\\"z\\":1}}],\\"creatures\\":[],\\"inventory\\":{\\"slots\\":4},\\"stock\\":{\\"capacity\\":8}}", reason="Seeds in spring.")',
+  interact: 'interact(station="bed", recipe="sow_lettuce")',
+  test_mechanic: 'test_mechanic(name="spring_seeds", ticks=6)',
 };
 
 const NAMED_COLOURS: Record<string, string> = {

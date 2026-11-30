@@ -322,7 +322,17 @@ button:disabled {
   margin-top: 4px;
 }
 
+.feed-item.workshop { border-left-color: var(--navy); }
 .feed-item.diary { border-left-color: var(--clay); }
+.workshop-shot {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--paper);
+}
 .feed-item.journal { border-left-color: var(--navy); }
 .feed-item.request { border-left-color: #8a5a2a; }
 .feed-item.approved { border-left-color: var(--moss); }

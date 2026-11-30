@@ -4,6 +4,7 @@ import type { GrowthPace, GrowthView } from "./growth.js";
 import type { BuildAction, WorldObject } from "./objects.js";
 import type { PlotRecord } from "./plots.js";
 import type { LandView } from "./land.js";
+import type { MechanicMarker, MechanicStack, MechanicView } from "./mechanicEngine.js";
 
 export type {
   Evidence,
@@ -80,6 +81,59 @@ export {
   validateBlueprint,
 } from "./blueprint.js";
 export { STARTER_BLUEPRINTS } from "./catalogue.js";
+export type {
+  CreatureBehaviour,
+  MechanicContext,
+  MechanicCreature,
+  MechanicIcon,
+  MechanicPeriod,
+  MechanicPoint,
+  MechanicRecipe,
+  MechanicResource,
+  MechanicSeason,
+  MechanicSpawner,
+  MechanicSpec,
+  MechanicStackLine,
+  MechanicStation,
+  ProposedBlueprint,
+  Weather,
+} from "./mechanic.js";
+export {
+  CREATURE_BEHAVIOURS,
+  ICON_TINT,
+  MAX_INVENTORY_SLOTS,
+  MAX_RECIPE_TICKS,
+  MAX_RULES,
+  MAX_SPAWNED,
+  MAX_STOCK,
+  MECHANIC_ICONS,
+  NEAR_STATION,
+  WEATHER,
+  WORK_CAP,
+  isMechanicName,
+  ruleCount,
+  validateMechanic,
+  weatherFor,
+} from "./mechanic.js";
+export type {
+  CreatureSpot,
+  MechanicJob,
+  MechanicMarker,
+  MechanicRun,
+  MechanicRunClock,
+  MechanicStack,
+  MechanicView,
+  MechanicWorld,
+  SpawnedThing,
+  StepResult,
+} from "./mechanicEngine.js";
+export {
+  beginRecipe,
+  emptyMechanicWorld,
+  isMechanicView,
+  stepMechanics,
+  viewOf,
+} from "./mechanicEngine.js";
 export type { BuildingBody, BuildingMeasures, BuildingParams, BuildingSlot, BuildingTemplate, DoorSide, SlotKind } from "./building.js";
 export {
   BUILDING_TEMPLATES,
@@ -418,6 +472,27 @@ export type WorldEvent =
         x: number;
         z: number;
       };
+    })
+  | (EventBase & {
+      kind: "mechanic";
+      payload: {
+        action: "draft" | "step" | "craft";
+        name: string;
+        summary: string;
+        markers: MechanicMarker[];
+        inventory: MechanicStack[];
+        stock: MechanicStack[];
+      };
+    })
+  | (EventBase & {
+      kind: "workshop";
+      payload: {
+        action: "test" | "approve" | "rollback" | "disable";
+        name: string;
+        version: number;
+        summary: string;
+        rollbackVersion: number | null;
+      };
     });
 
 export type BrowseTool = "web_search" | "read_page" | "view_image";
@@ -496,6 +571,7 @@ export type SnapshotMessage = {
   plots: PlotRecord[];
   land: LandView;
   displays?: { creationId: string; building: string; slot: string }[];
+  mechanics?: MechanicView;
 };
 
 export type ServerMessage =
@@ -526,6 +602,7 @@ export type ClientMessage =
   | { type: "set_season_preview"; season: SeasonPreview }
   | { type: "set_blueprint_approval"; required: boolean }
   | { type: "rollback_blueprint"; name: string; version: number }
+  | { type: "rollback_mechanic"; name: string; version: number }
   | { type: "approve_blueprint"; name: string; version: number }
   | { type: "set_growth_pace"; pace: GrowthPace }
   | { type: "set_awake_hours"; start: number; end: number }
@@ -558,6 +635,8 @@ const EVENT_KINDS = new Set([
   "creation_updated",
   "creation_finished",
   "plot",
+  "mechanic",
+  "workshop",
 ]);
 
 export function isWorldEvent(value: unknown): value is WorldEvent {

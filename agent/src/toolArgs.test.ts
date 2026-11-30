@@ -195,8 +195,8 @@ test("build and design accept the shapes the model returned, plus the aliases", 
     { name: "travel_to", raw: '{"place":"Mirror Lake"}', expect: /Walking to Mirror Lake/ },
     {
       name: "propose_mechanic",
-      raw: '{"title":"Swinging Gate","detail":"A gate that swings when nudged."}',
-      expect: /Filed for the owner/,
+      raw: '{"name":"spring_seeds","reason":"Seeds in spring.","spec":{"resources":[{"id":"seed","name":"Seed","icon":"seed"}],"stations":[],"spawners":[{"id":"spring_seeds","name":"Spring seeds","resource":"seed","every":2,"amount":1,"cap":4,"season":"spring","location":{"x":1,"z":1}}],"creatures":[],"inventory":{"slots":4},"stock":{"capacity":8}}}',
+      expect: /Draft spring_seeds version 1/,
     },
     {
       name: "claim_site",

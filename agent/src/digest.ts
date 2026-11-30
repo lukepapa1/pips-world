@@ -23,7 +23,7 @@ const DIGEST_PROMPT = `You write a short daily digest of Pip's day. Reply with o
 
 The object has:
 - headline: one short sentence
-- built: things he added, moved, or removed in the village, and also where he went or how the season shifted. Put each build note in built
+- built: things he added, moved, or removed in the village, including a mechanic added to the village, and also where he went or how the season shifted. Put each build note in built
 - learnt: things he read or figured out
 - made: projects or things he made, including a creation he started, updated, or finished
 - wants: requests that are still open
@@ -111,6 +111,10 @@ function eventLine(event: WorldEvent): string | null {
       return `Saved version ${event.payload.version} of “${event.payload.title}”.`;
     case "creation_finished":
       return `Finished “${event.payload.title}”.`;
+    case "mechanic":
+      return event.payload.summary;
+    case "workshop":
+      return event.payload.action === "approve" ? `Built: ${event.payload.summary}` : event.payload.summary;
     case "plot":
       if (event.payload.action === "unlocked") {
         return `Built: ${event.payload.name} opened (${event.payload.terrain}).`;
@@ -225,6 +229,21 @@ function items(value: unknown): DigestItem[] {
   return out;
 }
 
+export function workshopBuilt(sections: DigestSections, events: WorldEvent[]): DigestSections {
+  const built = [...sections.built];
+  for (const event of events) {
+    if (event.kind !== "workshop" || event.payload.action !== "approve") continue;
+    if (built.some((item) => item.text.includes(event.payload.summary))) continue;
+    if (built.length >= 5) break;
+    built.push({ text: event.payload.summary, url: null });
+  }
+  return { ...sections, built };
+}
+
+function addWorkshopBuilt(sections: DigestSections, day: number): DigestSections {
+  return workshopBuilt(sections, eventsForDay(day));
+}
+
 function addMade(sections: DigestSections, day: number): DigestSections {
   const made = [...sections.made];
   const events = eventsForDay(day);
@@ -302,7 +321,10 @@ export async function generateDailyDigest(
   let written: { headline: string; sections: DigestSections };
   try {
     written = await ask(day);
-    written = { ...written, sections: withReflection(day, withToolProblems(addMade(written.sections, day), day)) };
+    written = {
+      ...written,
+      sections: withReflection(day, withToolProblems(addWorkshopBuilt(addMade(written.sections, day), day), day)),
+    };
   } catch (error) {
     if (error instanceof CapError || error instanceof LlmError) throw error;
     const message = error instanceof Error ? error.message : "Digest failed.";

@@ -21,6 +21,8 @@ import {
   type WorldEvent,
   type WorldObject,
   type WorldState,
+  type MechanicView,
+  isMechanicView,
 } from "@pips/shared";
 
 export type Placement = "none" | "walk" | "jump";
@@ -51,6 +53,7 @@ export type ClientState = {
   land: LandView;
   displays: { creationId: string; building: string; slot: string }[];
   wander: Wander | null;
+  mechanics: MechanicView;
 };
 
 const listeners = new Set<(state: ClientState) => void>();
@@ -79,6 +82,7 @@ let state: ClientState = {
   land: { x: 0, z: 0, placeId: "village", energy: 100, discovered: [], visited: [], names: [], journey: null, log: [], claims: [] },
   displays: [],
   wander: null,
+  mechanics: { markers: [], inventory: [], stock: [] },
 };
 
 export function getState(): ClientState {
@@ -145,6 +149,7 @@ export function loadSnapshot(message: SnapshotMessage): void {
     land: message.land ?? state.land,
     displays: Array.isArray(message.displays) ? message.displays : [],
     wander: wanderFrom(events),
+    mechanics: isMechanicView(message.mechanics) ? message.mechanics : { markers: [], inventory: [], stock: [] },
   });
 }
 
@@ -192,6 +197,7 @@ export function applyEvent(event: WorldEvent): void {
   let pipAt = state.pipAt;
   let wander = state.wander;
   let placement: Placement = "none";
+  let mechanics = state.mechanics;
 
   switch (event.kind) {
     case "move":
@@ -286,6 +292,17 @@ export function applyEvent(event: WorldEvent): void {
         placement = "walk";
       }
       break;
+    case "mechanic":
+      if (event.payload.action !== "draft") {
+        mechanics = {
+          markers: event.payload.markers,
+          inventory: event.payload.inventory,
+          stock: event.payload.stock,
+        };
+      }
+      break;
+    case "workshop":
+      break;
   }
 
   commit({
@@ -297,6 +314,7 @@ export function applyEvent(event: WorldEvent): void {
     paused,
     pipAt,
     wander,
+    mechanics,
     placement,
     tick: Math.max(state.tick, event.tick),
     day: event.tick >= state.tick ? event.day : state.day,

@@ -14,6 +14,7 @@ import { createPip } from "./pip";
 import { loadQuality, saveQuality, type Quality } from "./quality";
 import { actionOf, createVillage, type WorldAction } from "./village";
 import { createTerrain } from "./terrain";
+import { createMechanicMarkers } from "./mechanicMarkers";
 import { notePip } from "../plotMap";
 
 export type SceneHandle = {
@@ -63,6 +64,7 @@ export function mountScene(
   seasonFx.setQuality(quality);
   const pip = createPip();
   scene.add(pip.group);
+  const mechanicMarkers = createMechanicMarkers(scene);
 
   const qualityButton = document.getElementById("quality");
   function applyQuality(next: Quality): void {
@@ -609,6 +611,14 @@ export function mountScene(
           controls.update();
         }
       },
+      setMechanics(markers: { id: string; kind: "station" | "spawn" | "creature" | "job"; x: number; z: number; icon: string; label: string; tint: string }[]) {
+        mechanicMarkers.sync(markers);
+        const station = markers.find((marker) => marker.kind === "station") ?? markers[0];
+        if (!station) return;
+        controls.target.set(station.x, 0.2, station.z);
+        camera.position.set(station.x + 2.4, 1.8, station.z + 2.8);
+        controls.update();
+      },
     };
     Object.assign(window, { __pipShot: shot });
   }
@@ -649,6 +659,7 @@ export function mountScene(
         season: roomSeason,
       });
       terrain.sync(state.land);
+      mechanicMarkers.sync(state.mechanics.markers);
       if (state.world) atmosphere.setWorld(state.world);
       if (!primedFinished) {
         for (const event of state.events) {
