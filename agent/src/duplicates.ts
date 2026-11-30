@@ -26,6 +26,26 @@ export function nearDuplicate(a: string, b: string): boolean {
   return similarity(left, right) >= THRESHOLD;
 }
 
+const DIARY_SIMILAR = 0.5;
+
+export function diaryRepeats(text: string, earlier: string[]): boolean {
+  const next = normalize(text);
+  if (!next) return false;
+  const priors = earlier.map((previous) => normalize(previous)).filter(Boolean);
+  if (/\bstayed\b/.test(next) && priors.some((previous) => /\bstayed\b/.test(previous))) return true;
+  const words = contentWords(next);
+  const hay = priors.join(" ");
+  if (words.length >= 8 && hay) {
+    const hits = words.filter((word) => hay.includes(word)).length;
+    if (hits / words.length >= 0.65) return true;
+  }
+  return priors.some((previous) => previous === next || similarity(next, previous) >= DIARY_SIMILAR);
+}
+
+function contentWords(text: string): string[] {
+  return [...new Set(text.split(" ").filter((word) => word.length >= 6))];
+}
+
 export function noteDuplicate(): void {
   const date = ownerDate(new Date());
   const current = readCount();

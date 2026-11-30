@@ -147,13 +147,13 @@ test("a matching reading stays on the open study and a repeat does not add anoth
     const reading =
       "The gnomon of a horizontal sundial in the southern hemisphere points south, and the hour lines run counterclockwise.";
     const kept = growth.keepStudyReading("horizontal sundial formula southern hemisphere", reading);
-    assert.match(kept, /Kept on study/);
-    assert.match(kept, /1 ticks noted/);
+    assert.match(kept, /Kept the page on study/);
+    assert.match(kept, /diary/);
     const again = growth.keepStudyReading("horizontal sundial southern hemisphere", reading);
     assert.equal(again, "");
     const row = db.listStudies().find((study) => study.topic.startsWith("southern"));
     assert.ok(row);
-    assert.equal(row.ticksDone, 1);
+    assert.equal(row.ticksDone, 0);
     assert.match(row.notes, /counterclockwise/);
     const found = growth.searchNotes("sundials");
     assert.match(found.result, /Study/);
@@ -171,6 +171,16 @@ test("a matching reading stays on the open study and a repeat does not add anoth
     assert.match(growth.startStudy("bowline knot", "I want a loop that holds.", 2).result, /is open/);
     const brief = growth.growthContext(false);
     assert.match(brief, /tail stays inside/);
+    assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.ticksDone, 0);
+    const lesson =
+      "A bowline holds a loop because the tail stays inside it. Pulling the standing part tightens the knot instead of opening it. I can show that on the fence.";
+    const noted = growth.noteStudyLesson(lesson);
+    assert.match(noted, /1 ticks noted/);
+    assert.match(noted, /half hour/);
+    const sameSlot = growth.noteStudyLesson(
+      "Tomorrow I will use a short spare rope from the workshop shelf and practise the loop on the fence post by the path.",
+    );
+    assert.match(sameSlot, /1 ticks noted/);
     assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.ticksDone, 1);
   } finally {
     db.closeDatabase();

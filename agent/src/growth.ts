@@ -260,7 +260,7 @@ export function continueStudy(id: unknown, notes: unknown): ToolOutcome {
   const text = clean(notes, 2000);
   if (!text) return { result: "notes are empty.", kind: null };
   const stamp = new Date().toISOString();
-  const counted = notedThisSlot(row.notes);
+  const counted = lessonNotedThisSlot(row.notes);
   row.notes = row.notes ? `${row.notes}\n${stamp} ${text}` : `${stamp} ${text}`;
   if (!counted) row.ticksDone += 1;
   row.updatedAt = stamp;
@@ -327,14 +327,29 @@ function namesStudy(topic: string, label: string): boolean {
   return studyMatches(topic, label) || studyMatches(label, topic);
 }
 
-function notedThisSlot(notes: string, now = Date.now()): boolean {
+function lessonNotedThisSlot(notes: string, now = Date.now()): boolean {
   const interval = Math.max(1, tickInterval()) * 60 * 1000;
   const bucket = Math.floor(now / interval);
-  const stamps = notes.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g) ?? [];
-  return stamps.some((stamp) => {
-    const then = Date.parse(stamp);
-    return Number.isFinite(then) && Math.floor(then / interval) === bucket;
-  });
+  for (const line of notes.split("\n")) {
+    if (line.startsWith("Reading ")) continue;
+    const stamps = line.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g) ?? [];
+    if (
+      stamps.some((stamp) => {
+        const then = Date.parse(stamp);
+        return Number.isFinite(then) && Math.floor(then / interval) === bucket;
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function lessonRepeats(notes: string, lesson: string): boolean {
+  return notes
+    .split("\n")
+    .filter((line) => !line.startsWith("Reading "))
+    .some((line) => line.includes(lesson) || nearDuplicate(plainReading(line), lesson));
 }
 
 function alreadyFiled(notes: string, excerpt: string): boolean {
@@ -347,15 +362,38 @@ function fileReading(study: StudyRow, excerpt: string): string | null {
   const body = clip(excerpt, 500);
   if (body.length < 40 || alreadyFiled(study.notes, body)) return null;
   const stamp = new Date().toISOString();
-  const counted = notedThisSlot(study.notes);
   const line = `Reading ${stamp}: <web_content>${body}</web_content>`;
   study.notes = study.notes ? `${study.notes}\n${line}` : line;
+  study.updatedAt = stamp;
+  saveStudy(study);
+  publishGrowth();
+  return `Kept the page on study ${study.id} (${study.topic}). Teach what you learned in the diary. That diary is this half hour's study tick.`;
+}
+
+export function noteStudyLesson(text: string): string {
+  const lesson = clean(text, 1600);
+  if (lesson.length < 80) return "";
+  const open = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
+  if (open.length === 0) return "";
+  const named = open.filter((study) => studyMatches(study.topic, lesson));
+  const study = named[0] ?? (open.length === 1 ? open[0] : undefined);
+  if (!study || lessonRepeats(study.notes, lesson)) return "";
+  const stamp = new Date().toISOString();
+  const counted = lessonNotedThisSlot(study.notes);
+  study.notes = study.notes ? `${study.notes}\n${stamp} ${lesson}` : `${stamp} ${lesson}`;
   if (!counted) study.ticksDone += 1;
   study.updatedAt = stamp;
   saveStudy(study);
   publishGrowth();
   const left = Math.max(0, study.plannedTicks - study.ticksDone);
-  return `Kept on study ${study.id} (${study.topic}). ${study.ticksDone} ticks noted, ${left} of the plan still unused.`;
+  return `Study ${study.id} lesson saved in the diary. ${study.ticksDone} ticks noted, ${left} of the plan still unused. One tick is this half hour.`;
+}
+
+export function openStudyLessonPrompt(): string {
+  const studies = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
+  if (studies.length === 0) return "";
+  const topics = studies.map((study) => study.topic).join("; ");
+  return `An open study (${topics}) takes one tick this half hour. write_diary is that tick: teach what you learned, in your own words. A similar entry is not saved, and then the tick is not noted.`;
 }
 
 function catchUpStudyReadings(): void {
@@ -454,7 +492,7 @@ export function growthContext(morning: boolean): string {
   const lines: string[] = [];
   const decision = currentDecision();
   lines.push(`Model calls used today: ${callsToday()} of ${caps().calls}.`);
-  lines.push(`A study tick is about ${tickInterval()} minutes.`);
+  lines.push(`A study tick is this half hour, about ${tickInterval()} minutes. It is noted when the diary teaches something new.`);
   const waiting = waitingLines();
   if (waiting.length > 0) {
     lines.push("Unfinished or waiting:");
@@ -467,7 +505,7 @@ export function growthContext(morning: boolean): string {
     for (const study of studies.filter((row) => !isParked(row.topic))) {
       const learned = study.notes ? clip(study.notes, 800) : "Nothing written down yet.";
       lines.push(
-        `- ${study.id}: ${study.topic}. Why: ${study.why}. On the study: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}. continue_study adds what you make of it.`,
+        `- ${study.id}: ${study.topic}. Why: ${study.why}. On the study: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}. The diary teaches the new point. That is this half hour's tick.`,
       );
     }
     const related = notesMatchingTopics(studies.map((study) => study.topic)).slice(0, 3);

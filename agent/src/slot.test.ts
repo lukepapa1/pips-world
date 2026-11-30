@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { similarity } from "./duplicates.js";
+import { diaryRepeats, similarity } from "./duplicates.js";
 
 test("a slot that already started is not run again after a restart", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-slot-"));
@@ -20,6 +20,20 @@ test("a slot that already started is not run again after a restart", async () =>
   assert.equal(db.claimSlot(slot), "done");
   db.closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a similar diary entry is refused, including a reworded stay", () => {
+  const first = "I stayed where I was.";
+  const again = "I stayed put again and did not make progress on the open sundial study.";
+  assert.equal(diaryRepeats(again, [first]), true);
+  assert.equal(diaryRepeats(first, [again]), true);
+  const taught =
+    "On a southern-hemisphere horizontal sundial the gnomon points south. The hour lines run counterclockwise, and the gnomon angle matches the latitude.";
+  const restated =
+    "The horizontal sundial for the southern hemisphere still has its gnomon pointing south, with hour lines running counterclockwise at our latitude.";
+  assert.equal(diaryRepeats(restated, [taught]), true);
+  const fresh = "The gate hinge creaks when the wind comes off the lake, which I had not noticed yesterday.";
+  assert.equal(diaryRepeats(fresh, [taught, first]), false);
 });
 
 test("near-duplicate diary, notes, studies, creations, and builds are rejected once", async () => {

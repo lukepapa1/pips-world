@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BUILDING_NAMES, fromTemplate, isBuildingId, isBuildingTemplate, settleBuilding, villageBuilding, type BrowseTool, type BuildingBody, type WorldEvent } from "@pips/shared";
 import { lastMoveTarget, latestToolRaw, listDisplays, liveBlueprint, makeEvent, recallWithin, recentDiary, rememberIdentity, rememberRecall, saveDisplay, saveEvents } from "./db.js";
-import { nearDuplicate, noteDuplicate } from "./duplicates.js";
+import { diaryRepeats, nearDuplicate, noteDuplicate } from "./duplicates.js";
 import { acknowledgeDecision, fileRequest, myRequestsText } from "./requests.js";
 import { broadcast } from "./hub.js";
 import type { LookImage, ToolSpec } from "./llm.js";
@@ -11,7 +11,7 @@ import { noteRead, noteSearch, noteTool, readCap, readsLeft, searchCap, searches
 import { domainOf, formatSearch, openableUrl, readPage, viewImage, webContent, webSearch } from "./web.js";
 import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
-import { continueStudy, endStudy, keepStudyReading, saveNote, searchNotes, startStudy } from "./growth.js";
+import { continueStudy, endStudy, keepStudyReading, noteStudyLesson, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { createProject } from "./publish.js";
 import { inspectPoi, isAway, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
@@ -100,7 +100,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "write_diary",
     description:
-      "Save the diary entry for this tick, about what you did and noticed since your last entry. Call this at the end of every tick. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"I placed a garden bed near the path.\").",
+      "Save the diary entry for this tick. When a study is open, teach what you learned, in your own words. That entry is the study tick for this half hour. A similar entry is not saved. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"The gnomon points south, and the hour lines run counterclockwise.\").",
     parameters: {
       type: "object",
       properties: {
@@ -1251,15 +1251,16 @@ function optionalWord(value: unknown): string | null {
 function writeDiary(args: Record<string, unknown>, tick: number, flags: ToolFlags): ToolOutcome {
   const parsed = textOf(args, TEXT_MAX);
   if ("error" in parsed) return { result: parsed.error, kind: null };
-  const previous = recentDiaryBody();
-  if (previous && nearDuplicate(previous, parsed.text) && !flags.diaryAsked) {
+  const earlier = recentDiary(12).map((entry) => entry.body);
+  if (diaryRepeats(parsed.text, earlier)) {
     flags.diaryAsked = true;
     noteDuplicate();
     return {
-      result: "This is too close to your last diary entry. Write a fresh one about what is new since then.",
+      result: "This repeats an earlier diary entry. Write a fresh one that teaches what is new.",
       kind: null,
     };
   }
+  const lesson = noteStudyLesson(parsed.text);
   publish(
     makeEvent<Extract<WorldEvent, { kind: "diary" }>>(
       "diary",
@@ -1275,7 +1276,7 @@ function writeDiary(args: Record<string, unknown>, tick: number, flags: ToolFlag
     ),
   );
   flags.wroteDiary = true;
-  return { result: `Diary saved.${parsed.note}`, kind: "diary" };
+  return { result: `Diary saved.${parsed.note}${lesson ? ` ${lesson}` : ""}`, kind: "diary" };
 }
 
 function writeJournal(args: Record<string, unknown>, tick: number, flags: ToolFlags): ToolOutcome {
@@ -1305,11 +1306,6 @@ function updateFile(file: "identity.md" | "interests.md", args: Record<string, u
 export function memorySnapshot(file: "identity.md" | "interests.md" | "projects.md"): string {
   const text = readMemory(file).trim();
   return text || "(empty)";
-}
-
-function recentDiaryBody(): string | null {
-  const rows = recentDiary(1);
-  return rows[0]?.body ?? null;
 }
 
 function queryKey(query: string): string {
