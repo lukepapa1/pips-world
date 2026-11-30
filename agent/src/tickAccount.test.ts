@@ -61,6 +61,26 @@ test("a trip, a look, and a pending photo are the diary note", () => {
   );
 });
 
+test("a saved photo is named, and a photo without a file stays pending", () => {
+  const saved = blank();
+  saved.reports.push({
+    tick,
+    placeName: "Mirror Lake",
+    poiId: "photo",
+    poiName: "The reeds were taller than me.",
+    caption: "The reeds were taller than me.",
+    photoUrl: "/creations/abc/v/1/photo.png",
+    pending: false,
+  });
+  assert.equal(
+    diaryForRecord(tick, saved),
+    "I took a photo at Mirror Lake: The reeds were taller than me.",
+  );
+  const missing = blank();
+  missing.reports.push({ ...saved.reports[0]!, photoUrl: null });
+  assert.match(diaryForRecord(tick, missing), /still pending/);
+});
+
 test("the boat's progress is the note when nothing else was saved", () => {
   const record = blank();
   record.journey = {

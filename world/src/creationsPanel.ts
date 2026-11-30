@@ -50,15 +50,14 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
   const wall = library.items
     .filter((item) => item.type === "photo" && !item.archived)
     .map((item) => {
-      const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
-      const pending = item.status === "draft" || item.pipNotes.toLowerCase().includes("photo pending");
+      const shot = photoShot(item);
       return postcardHtml({
         placeName: item.inspiredBy || "The trip",
         caption: item.title,
         text: item.description,
         tick: 0,
-        photoUrl: pending ? null : thumb,
-        pending,
+        photoUrl: shot.url,
+        pending: shot.pending,
       });
     })
     .join("");
@@ -84,17 +83,23 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
     <div class="creation-grid">${cards || `<div class="empty-state"><h3>Nothing in this filter.</h3><p>Try another type, season, or status.</p></div>`}</div>`;
 }
 
+function photoShot(item: NonNullable<ClientState["creations"]>["items"][number]): { url: string | null; pending: boolean } {
+  const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
+  const url = thumb && !thumb.endsWith("_thumb.svg") ? thumb : null;
+  const pending = !url && (item.status === "draft" || item.pipNotes.toLowerCase().includes("photo pending"));
+  return { url, pending };
+}
+
 function detail(state: ClientState, item: NonNullable<ClientState["creations"]>["items"][number]): string {
   if (item.type === "photo") {
-    const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
-    const pending = item.status === "draft" || item.pipNotes.toLowerCase().includes("photo pending");
+    const shot = photoShot(item);
     return postcardHtml({
       placeName: item.inspiredBy || "The trip",
       caption: item.title,
       text: item.description,
       tick: 0,
-      photoUrl: pending ? null : thumb,
-      pending,
+      photoUrl: shot.url,
+      pending: shot.pending,
     });
   }
   const latest = item.versions.at(-1);

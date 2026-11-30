@@ -1,6 +1,7 @@
 import { BUILDING_NAMES, isBuildingId, type BlueprintRecord, type WorldEvent } from "@pips/shared";
 import * as THREE from "three";
 import { eventText } from "./describe";
+import { postcardHtml } from "./postcard";
 import { makeBlueprintMesh } from "./render/blueprintMesh";
 import type { ClientState } from "./state";
 
@@ -440,17 +441,12 @@ function placesTab(state: ClientState): string {
   const status = away
     ? `<p>Away exploring. ${land.awayMinutes} minutes gone. According to Pip, this is his trip, not a checked fact.</p>`
     : `<p class="muted">On the island.</p>`;
-  const reports = land.reports
-    .map(
-      (report) =>
-        `<li><strong>${esc(report.placeName)}</strong> ${esc(report.caption || report.text)} <span class="muted">tick ${report.tick} · According to Pip</span></li>`,
-    )
-    .join("");
+  const reports = land.reports.map((report) => postcardHtml(report)).join("");
   return `<section>
     ${status}
     <h3>Travel journal</h3>
     <p class="according-note">According to Pip. These are his accounts, not checked facts.</p>
-    ${reports ? `<ul>${reports}</ul>` : `<p class="empty">No accounts yet.</p>`}
+    ${reports ? `<div class="postcard-wall">${reports}</div>` : `<p class="empty">No accounts yet.</p>`}
   </section>`;
 }
 

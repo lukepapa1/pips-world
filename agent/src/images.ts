@@ -5,6 +5,8 @@ import { saveCreation } from "./creations.js";
 import { recordUsageCall, usageCallsForDay } from "./db.js";
 import { repoRoot } from "./env.js";
 import { resolvePlace } from "./explore.js";
+import { broadcast } from "./hub.js";
+import { landView } from "./landStore.js";
 import {
   finishPhotoJob,
   nextPhotoJob,
@@ -93,10 +95,34 @@ function buildPrompt(subject: string, placeName: string, placeText: string, capt
     .join("\n");
 }
 
-async function geminiImage(prompt: string): Promise<{ png: string | null; error: string | null; limited: boolean }> {
-  if (process.env.IMAGE_PROVIDER === "fake") return { png: TINY_PNG, error: null, limited: false };
+export function imageFileFrom(payload: string): { data: string; fileName: string } | null {
+  const marker = "base64,";
+  const at = payload.indexOf(marker);
+  const raw = (at >= 0 ? payload.slice(at + marker.length) : payload).replace(/\s/g, "");
+  if (raw.length < 16) return null;
+  const bytes = Buffer.from(raw, "base64");
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { data: raw, fileName: "photo.png" };
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { data: raw, fileName: "photo.jpg" };
+  }
+  if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") {
+    return { data: raw, fileName: "photo.webp" };
+  }
+  return null;
+}
+
+type MadeImage = { file: { data: string; fileName: string } | null; error: string | null; limited: boolean };
+
+function publishLand(): void {
+  broadcast({ type: "land", land: landView() });
+}
+
+async function geminiImage(prompt: string): Promise<MadeImage> {
+  if (process.env.IMAGE_PROVIDER === "fake") return { file: imageFileFrom(TINY_PNG), error: null, limited: false };
   const key = imageKey();
-  if (!key) return { png: null, error: "No image key is configured.", limited: false };
+  if (!key) return { file: null, error: "No image key is configured.", limited: false };
   const base = (process.env.IMAGE_BASE_URL?.trim() || DEFAULT_BASE).replace(/\/$/, "");
   const started = Date.now();
   let response: Response;
@@ -106,16 +132,16 @@ async function geminiImage(prompt: string): Promise<{ png: string | null; error:
       headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ["IMAGE"] },
+        generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
       }),
     });
   } catch (error) {
-    return { png: null, error: error instanceof Error ? error.message : "The image request failed.", limited: false };
+    return { file: null, error: error instanceof Error ? error.message : "The image request failed.", limited: false };
   }
   const latency = Date.now() - started;
   if (response.status === 429) {
     noteImageCall(latency, "limited");
-    return { png: null, error: "The image service is rate limited.", limited: true };
+    return { file: null, error: "The image service is rate limited.", limited: true };
   }
   const body = (await response.json().catch(() => null)) as {
     error?: { message?: string; status?: string };
@@ -125,16 +151,17 @@ async function geminiImage(prompt: string): Promise<{ png: string | null; error:
     const message = body?.error?.message ?? `Image request failed (${response.status}).`;
     const unavailable = response.status === 400 || response.status === 403 || response.status === 404;
     noteImageCall(latency, unavailable ? "unavailable" : "error");
-    return { png: null, error: message, limited: false };
+    return { file: null, error: message, limited: false };
   }
-  const parts = body?.candidates?.[0]?.content?.parts ?? [];
+  const parts = (body?.candidates ?? []).flatMap((candidate) => candidate.content?.parts ?? []);
   const data = parts.map((part) => part.inlineData?.data ?? part.inline_data?.data).find((item) => item);
-  if (!data) {
+  const file = data ? imageFileFrom(data) : null;
+  if (!file) {
     noteImageCall(latency, "error");
-    return { png: null, error: "The image service returned no picture.", limited: false };
+    return { file: null, error: data ? "The image service returned a picture that could not be read." : "The image service returned no picture.", limited: false };
   }
   noteImageCall(latency, `ok $${imageCostUsd().toFixed(4)}`);
-  return { png: data, error: null, limited: false };
+  return { file, error: null, limited: false };
 }
 
 function noteImageCall(latency: number, status: string): void {
@@ -154,9 +181,12 @@ function noteImageCall(latency: number, status: string): void {
   }
 }
 
-function creationIdFrom(result: string): string | null {
-  const match = /Creation ([a-z0-9]+) /.exec(result);
-  return match?.[1] ?? null;
+function placedVersion(result: string): { id: string; version: number } | null {
+  const started = /Creation ([a-f0-9]+) is started:[\s\S]*Version (\d+)/.exec(result);
+  if (started?.[1] && started[2]) return { id: started[1], version: Number(started[2]) };
+  const updated = /Creation ([a-f0-9]+) version (\d+) is saved/.exec(result);
+  if (updated?.[1] && updated[2]) return { id: updated[1], version: Number(updated[2]) };
+  return null;
 }
 
 function storePostcard(args: {
@@ -164,11 +194,11 @@ function storePostcard(args: {
   title: string;
   placeName: string;
   caption: string;
-  png: string | null;
+  image: { data: string; fileName: string } | null;
   pending: boolean;
-}): string | null {
+}): { id: string; version: number; url: string | null } | null {
   const files: Record<string, string> = { "caption.txt": args.caption || args.title };
-  if (args.png) files["photo.png"] = args.png;
+  if (args.image) files[args.image.fileName] = args.image.data;
   const saved = saveCreation({
     type: "photo",
     title: args.title.slice(0, 80),
@@ -176,9 +206,16 @@ function storePostcard(args: {
     notes: `According to Pip. AI-made.${args.pending ? " photo pending." : ""} ${args.caption}`.trim(),
     inspiredBy: args.placeName,
     tick: args.tick,
-    status: args.png ? "finished" : "draft",
+    status: args.image ? "finished" : "draft",
+    allowSameNotes: Boolean(args.image),
   });
-  return creationIdFrom(saved.result);
+  const placed = placedVersion(saved.result);
+  if (!placed) {
+    console.log(`Photo was not stored: ${saved.result}`);
+    return null;
+  }
+  const url = args.image ? `/creations/${placed.id}/v/${placed.version}/${args.image.fileName}` : null;
+  return { ...placed, url };
 }
 
 export async function takePhoto(args: Record<string, unknown>, tick: number): Promise<ToolOutcome> {
@@ -198,8 +235,8 @@ export async function takePhoto(args: Record<string, unknown>, tick: number): Pr
   const made = await geminiImage(prompt);
   const title = (caption || subject).slice(0, 80);
   const label = place?.name ?? (placeName || "the trip");
-  if (!made.png) {
-    const creationId = storePostcard({ tick, title, placeName: label, caption, png: null, pending: true });
+  if (!made.file) {
+    const stored = storePostcard({ tick, title, placeName: label, caption, image: null, pending: true });
     const reportId = saveReport({
       placeId: place?.id ?? "trip",
       placeName: label,
@@ -208,17 +245,37 @@ export async function takePhoto(args: Record<string, unknown>, tick: number): Pr
       tick,
       text: `${caption || subject} Photo pending.`,
       caption: title,
-      creationId,
+      creationId: stored?.id ?? null,
       pending: true,
     });
     queuePhoto(reportId, prompt, tick + 1);
+    publishLand();
     return {
       result: `The picture was not made (${made.error ?? "unavailable"}). A text postcard is saved, marked photo pending. It will be tried again later. Estimated cost if it succeeds: $${imageCostUsd().toFixed(4)}.`,
       kind: null,
     };
   }
-  const creationId = storePostcard({ tick, title, placeName: label, caption, png: made.png, pending: false });
-  const photoUrl = creationId ? `/creations/${creationId}/v/1/photo.png` : null;
+  const stored = storePostcard({ tick, title, placeName: label, caption, image: made.file, pending: false });
+  if (!stored?.url) {
+    const fallback = storePostcard({ tick, title, placeName: label, caption, image: null, pending: true });
+    const reportId = saveReport({
+      placeId: place?.id ?? "trip",
+      placeName: label,
+      poiId: "photo",
+      poiName: title,
+      tick,
+      text: `${caption || subject} Photo pending.`,
+      caption: title,
+      creationId: fallback?.id ?? null,
+      pending: true,
+    });
+    queuePhoto(reportId, prompt, tick + 1);
+    publishLand();
+    return {
+      result: "The picture came back, but it could not be saved. A text postcard is saved, marked photo pending.",
+      kind: null,
+    };
+  }
   saveReport({
     placeId: place?.id ?? "trip",
     placeName: label,
@@ -227,10 +284,12 @@ export async function takePhoto(args: Record<string, unknown>, tick: number): Pr
     tick,
     text: caption || subject,
     caption: title,
-    creationId,
+    creationId: stored.id,
     pending: false,
-    photoUrl,
+    photoUrl: stored.url,
   });
+  publishLand();
+  console.log(`Photo stored ${stored.url}`);
   return {
     result: `Photo saved: ${title}. According to Pip. AI-made. Estimated cost $${imageCostUsd().toFixed(4)}.`,
     kind: "creation",
@@ -243,7 +302,7 @@ export async function retryPendingPhotos(tick: number): Promise<void> {
   if (photosToday() >= imageDailyCap()) return;
   try {
     const made = await geminiImage(job.prompt);
-    if (!made.png) {
+    if (!made.file) {
       postponePhoto(job.id, job.attempts + 1, tick + Math.min(16, 2 ** Math.min(4, job.attempts + 1)));
       return;
     }
@@ -252,16 +311,22 @@ export async function retryPendingPhotos(tick: number): Promise<void> {
       finishPhotoJob(job.id);
       return;
     }
-    const creationId = storePostcard({
+    const stored = storePostcard({
       tick,
       title: report.caption,
       placeName: report.placeName,
       caption: report.caption,
-      png: made.png,
+      image: made.file,
       pending: false,
     });
-    if (creationId) setReportPhoto(job.reportId, `/creations/${creationId}/v/1/photo.png`);
+    if (!stored?.url) {
+      postponePhoto(job.id, job.attempts + 1, tick + 2);
+      return;
+    }
+    setReportPhoto(job.reportId, stored.url);
     finishPhotoJob(job.id);
+    publishLand();
+    console.log(`Photo stored ${stored.url}`);
   } catch (error) {
     postponePhoto(job.id, job.attempts + 1, tick + 2);
     console.error(`Photo retry skipped: ${error instanceof Error ? error.message : "unknown"}`);

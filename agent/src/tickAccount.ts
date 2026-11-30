@@ -142,10 +142,10 @@ export function diaryForRecord(tick: number, record: TickRecord): string {
     if (!what) continue;
     const photo = report.poiId === "photo" || Boolean(report.photoUrl);
     if (photo) photoTitles.add(what.toLowerCase());
-    if (photo && report.pending) {
-      lines.push(`I tried for a photo at ${report.placeName}: ${what}. The picture is still pending.`);
-    } else if (photo) {
+    if (photo && report.photoUrl && !report.pending) {
       lines.push(`I took a photo at ${report.placeName}: ${what}.`);
+    } else if (photo) {
+      lines.push(`I tried for a photo at ${report.placeName}: ${what}. The picture is still pending.`);
     } else {
       lines.push(`I looked at ${what} at ${report.placeName}.`);
     }

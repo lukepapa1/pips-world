@@ -48,3 +48,30 @@ test("a published creation shows a badge and a public link", () => {
   assert.equal(draft.includes("published-badge"), false);
   assert.equal(draft.includes("Open public page"), false);
 });
+
+test("a photo still marked pending shows once the picture file exists", () => {
+  const photo = item(null);
+  photo.type = "photo";
+  photo.status = "finished";
+  photo.title = "The reeds were taller than me.";
+  photo.pipNotes = "According to Pip. AI-made. photo pending. The reeds were taller than me.";
+  photo.inspiredBy = "Mirror Lake";
+  photo.versions = [
+    {
+      version: 2,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      thumbnailUrl: "/creations/abc12345/v/2/photo.png",
+      files: [{ name: "photo.png", bytes: 12 }],
+    },
+  ];
+  const wall = creationsMarkup(
+    {
+      creations: { items: [photo], usedBytes: 1, budgetBytes: 100, maxCreationBytes: 10, publicEnabled: false },
+      diary: [],
+    } as never,
+    filters,
+    null,
+  );
+  assert.match(wall, /src="\/creations\/abc12345\/v\/2\/photo.png"/);
+  assert.equal(wall.includes("Photo pending"), false);
+});

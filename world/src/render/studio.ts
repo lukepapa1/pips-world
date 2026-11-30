@@ -276,6 +276,13 @@ function displayPiece(item: CreationView): THREE.Group {
   const group = new THREE.Group();
   group.userData.creationId = item.id;
   const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
+  if (item.type === "photo") {
+    group.add(box(0.5, 0.62, 0.04, "#f4efe4", 0, 0.12, 0));
+    const canvas = box(0.4, 0.5, 0.02, "#d7e6ea", 0, 0.12, 0.03);
+    group.add(canvas);
+    if (thumb) paint(thumb, canvas);
+    return group;
+  }
   if (item.type === "art") {
     group.add(box(0.42, 0.5, 0.04, "#efe8dc", 0, 0, 0));
     const canvas = box(0.32, 0.38, 0.02, "#f7f1e6", 0, 0, 0.03);

@@ -446,7 +446,8 @@ export function createUI(
     const api = overviewApi;
     if (!overviewData && !overviewLoading && !overviewError) loadOverview();
     const state = getState();
-    const key = `${overviewUi.tab}:${overviewUi.page}:${overviewUi.blueprint}:${overviewUi.detail}:${overviewError}:${state.day}:${state.pipAt}:${state.events.at(-1)?.id ?? ""}:${state.diary[0]?.id ?? ""}:${state.blueprints.length}:${state.objects.length}:${state.creations?.items.length ?? 0}:${overviewData ? "ready" : "wait"}`;
+    const reportSig = state.land.reports.map((report) => `${report.id}:${report.photoUrl ?? ""}:${report.pending ? 1 : 0}`).join(",");
+    const key = `${overviewUi.tab}:${overviewUi.page}:${overviewUi.blueprint}:${overviewUi.detail}:${overviewError}:${state.day}:${state.pipAt}:${state.events.at(-1)?.id ?? ""}:${state.diary[0]?.id ?? ""}:${state.blueprints.length}:${state.objects.length}:${state.creations?.items.length ?? 0}:${reportSig}:${overviewData ? "ready" : "wait"}`;
     if (key === overviewSig && overviewBody.childElementCount > 0) return;
     api.releaseOverviewPreviews();
     const place = `${overviewUi.tab}:${overviewUi.page}:${overviewUi.blueprint}`;
@@ -795,7 +796,8 @@ export function createUI(
         renderFeed(state);
         feedSig = nextFeed;
       }
-      const nextDiary = state.diary.map((entry) => `${entry.id}:${entry.readAt ?? ""}`).join("|");
+      const reportSig = state.land.reports.map((report) => `${report.tick}:${report.photoUrl ?? ""}:${report.pending ? 1 : 0}`).join(",");
+      const nextDiary = `${state.diary.map((entry) => `${entry.id}:${entry.readAt ?? ""}`).join("|")}|${reportSig}`;
       if (nextDiary !== diarySig) {
         const diaryTop = diaryBody.scrollTop;
         diaryBody.innerHTML = diaryMarkup(state.diary, state.land.reports);

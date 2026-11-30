@@ -48,7 +48,7 @@ const EXTENSIONS: Record<CreationType, string[]> = {
   game: [".html", ".css", ".js", ".svg", ".png", ".json", ".txt"],
   site: [".html", ".css", ".js", ".svg", ".png", ".json", ".txt", ".md"],
   mechanic: [".json"],
-  photo: [".png", ".txt", ".md"],
+  photo: [".png", ".jpg", ".jpeg", ".webp", ".txt", ".md"],
 };
 
 const TEXT_EXT = new Set([".md", ".svg", ".json", ".html", ".css", ".js", ".txt"]);
@@ -145,18 +145,25 @@ function decodeFile(type: CreationType, name: string, content: string): StoredFi
   const ext = path.extname(name).toLowerCase();
   if (!EXTENSIONS[type].includes(ext)) return `${type} files use ${EXTENSIONS[type].join(", ")}.`;
   let data: Buffer;
-  if (ext === ".png") {
+  if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp") {
     const marker = "base64,";
     const at = content.indexOf(marker);
     const raw = at >= 0 ? content.slice(at + marker.length) : content.trim();
     data = Buffer.from(raw.replace(/\s/g, ""), "base64");
-    if (data.length < 8 || data[0] !== 0x89 || data[1] !== 0x50) return `${name} is not a png.`;
+    if (!imageBytes(ext, data)) return `${name} is not a ${ext.slice(1)}.`;
   } else {
     if (content.includes("\0")) return `${name} needs to be text.`;
     data = Buffer.from(content, "utf8");
   }
   if (data.length === 0) return `${name} is empty.`;
   return { name, data };
+}
+
+function imageBytes(ext: string, data: Buffer): boolean {
+  if (ext === ".png") return data.length >= 8 && data[0] === 0x89 && data[1] === 0x50;
+  if (ext === ".jpg" || ext === ".jpeg") return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8;
+  if (ext === ".webp") return data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP";
+  return false;
 }
 
 export function filesFrom(type: CreationType, value: unknown): StoredFile[] | string {
@@ -208,9 +215,12 @@ function writeVersion(id: string, version: number, type: CreationType, title: st
   const dir = versionDir(id, version);
   fs.mkdirSync(dir, { recursive: true });
   for (const file of files) fs.writeFileSync(path.join(dir, file.name), file.data);
-  const image = type === "art" || type === "game" || type === "site"
-    ? files.find((file) => file.name.endsWith(".png") || file.name.endsWith(".svg"))
-    : files.find((file) => file.name.endsWith(".png"));
+  const image =
+    type === "photo"
+      ? files.find((file) => /\.(png|jpe?g|webp)$/i.test(file.name))
+      : type === "art" || type === "game" || type === "site"
+        ? files.find((file) => file.name.endsWith(".png") || file.name.endsWith(".svg"))
+        : files.find((file) => file.name.endsWith(".png"));
   let thumbnail = image?.name ?? null;
   if (!thumbnail) {
     thumbnail = "_thumb.svg";
@@ -261,6 +271,7 @@ export function saveCreation(args: {
   inspiredBy: unknown;
   tick: number;
   status?: "draft" | "finished";
+  allowSameNotes?: boolean;
 }): { result: string; events: WorldEvent[] } {
   if (!isCreationType(args.type)) {
     return { result: "type must be art, writing, design, game, site, mechanic, or photo.", events: [] };
@@ -278,7 +289,7 @@ export function saveCreation(args: {
     return { result: "That would go past the storage budget. Finish or leave this for later.", events: [] };
   }
   const existing = findOpenDraft(args.type, title);
-  if (existing && notes && nearDuplicate(notes, existing.pipNotes)) {
+  if (!args.allowSameNotes && existing && notes && nearDuplicate(notes, existing.pipNotes)) {
     noteDuplicate();
     return {
       result: `Creation ${existing.id} already has this: ${existing.title}. Add something new, or open it.`,

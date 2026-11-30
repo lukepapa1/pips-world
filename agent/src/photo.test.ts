@@ -65,6 +65,14 @@ test("a fake photo is stored as Pip's account and a failure stays pending", asyn
     );
     assert.match(pending.result, /photo pending/);
     assert.equal(reports.listReports().some((row) => row.pending), true);
+    const images = await import("./images.js");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).toString("base64");
+    assert.equal(images.imageFileFrom(jpeg)?.fileName, "photo.jpg");
+    process.env.IMAGE_PROVIDER = "fake";
+    await images.retryPendingPhotos(6);
+    const warmed = reports.listReports().find((row) => row.caption === "It was warm.");
+    assert.equal(warmed?.pending, false);
+    assert.match(warmed?.photoUrl ?? "", /\/creations\/[a-f0-9]+\/v\/2\/photo\.png$/);
   } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });
