@@ -3,6 +3,7 @@ export type AlertFlags = {
   request: boolean;
   project: boolean;
   quiet: boolean;
+  cost: boolean;
 };
 
 export type RuntimeConfig = {
@@ -25,6 +26,10 @@ export type RuntimeConfig = {
   webCallsPerTick: number;
   pendingRequestCap: number;
   dailyRequestCap: number;
+  monthlyBudget: number;
+  dailySpendCap: number;
+  toolCallsPerTick: number;
+  toolCallsPerDay: number;
   workshopEnabled: boolean;
   judgeCallsPerDay: number;
 };
@@ -39,6 +44,14 @@ function intEnv(name: string, fallback: number, min: number, max: number): numbe
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, Math.floor(parsed)));
+}
+
+function moneyEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) return fallback;
+  return Math.round(parsed * 100) / 100;
 }
 
 function positiveEnv(name: string, fallback: number): number {
@@ -91,6 +104,7 @@ export function loadRuntimeConfig(): RuntimeConfig {
       request: flag("ALERT_REQUEST", true),
       project: flag("ALERT_PROJECT", true),
       quiet: flag("ALERT_QUIET", true),
+      cost: flag("ALERT_COST", true),
     },
     dailyCallBudget: intEnv("DAILY_CALL_BUDGET", 180, 0, 1_000_000),
     dailyTokenBudget: intEnv("DAILY_TOKEN_BUDGET", 1_200_000, 0, 100_000_000),
@@ -103,6 +117,10 @@ export function loadRuntimeConfig(): RuntimeConfig {
     webCallsPerTick: intEnv("WEB_CALLS_PER_TICK", 10, 0, 1000),
     pendingRequestCap: intEnv("PENDING_REQUEST_CAP", 5, 1, 50),
     dailyRequestCap: intEnv("DAILY_REQUEST_CAP", 2, 0, 50),
+    monthlyBudget: moneyEnv("MONTHLY_BUDGET", 0),
+    dailySpendCap: moneyEnv("DAILY_SPEND_CAP", 2),
+    toolCallsPerTick: intEnv("TOOL_CALLS_PER_TICK", 8, 1, 1000),
+    toolCallsPerDay: intEnv("TOOL_CALLS_PER_DAY", 200, 1, 100_000),
     workshopEnabled: flag("WORKSHOP_ENABLED", true),
     judgeCallsPerDay: intEnv("JUDGE_CALLS_PER_DAY", 8, 0, 100),
   };

@@ -3,9 +3,9 @@ import { dayFromTick, closeToNext, measureSkill, REVIEW_INTERVALS, type SkillLev
 import { getSetting, setSetting, sqlite } from "./db.js";
 import { nearDuplicate, noteDuplicate } from "./duplicates.js";
 import { ownerDate } from "./clock.js";
-import { CapError, judgeModel, reflectModel, speak } from "./llm.js";
+import { assertModelBudget, judgeModel, reflectModel, speak } from "./llm.js";
 import { runtimeConfig } from "./runtimeConfig.js";
-import { callsLeft, noteCall, noteTokens, tokensLeft } from "./usage.js";
+import { callsLeft, noteCall, noteTokens, spendLeft, tokensLeft } from "./usage.js";
 
 type Outcome = { result: string; kind: string | null };
 type Speaker = (which: "judge" | "reflect", system: string, user: string) => Promise<string>;
@@ -207,15 +207,14 @@ async function askModel(which: "judge" | "reflect", system: string, user: string
     if (which === "judge") noteJudgeCall();
     return speaker(which, system, user);
   }
-  if (!callsLeft() || !tokensLeft()) return { error: "The daily budget is used up. It is saved and not scored." };
+  if (!callsLeft() || !tokensLeft() || !spendLeft()) return { error: "The daily budget is used up. It is saved and not scored." };
   try {
     return await speak(
       system,
       [{ role: "user", content: user }],
       {
         chargeCall() {
-          if (!callsLeft()) throw new CapError("calls");
-          if (!tokensLeft()) throw new CapError("tokens");
+          assertModelBudget();
           noteCall();
           if (which === "judge") noteJudgeCall();
         },

@@ -16,6 +16,7 @@ import {
   type PathRecord,
   type PlotRecord,
   type LandView,
+  type BudgetView,
   type RequestRow,
   type SnapshotMessage,
   type WorldEvent,
@@ -54,6 +55,7 @@ export type ClientState = {
   displays: { creationId: string; building: string; slot: string }[];
   wander: Wander | null;
   mechanics: MechanicView;
+  budget: BudgetView;
 };
 
 const listeners = new Set<(state: ClientState) => void>();
@@ -83,6 +85,7 @@ let state: ClientState = {
   displays: [],
   wander: null,
   mechanics: { markers: [], inventory: [], stock: [] },
+  budget: { month: "", budget: 0, approved: 0, spent: 0, remaining: 0 },
 };
 
 export function getState(): ClientState {
@@ -150,6 +153,7 @@ export function loadSnapshot(message: SnapshotMessage): void {
     displays: Array.isArray(message.displays) ? message.displays : [],
     wander: wanderFrom(events),
     mechanics: isMechanicView(message.mechanics) ? message.mechanics : { markers: [], inventory: [], stock: [] },
+    budget: message.budget ?? state.budget,
   });
 }
 
@@ -247,6 +251,12 @@ export function applyEvent(event: WorldEvent): void {
           whileWaiting: event.payload.whileWaiting ?? "",
           target: event.payload.target ?? "",
           remindedAt: null,
+          estimatedCost: event.payload.estimatedCost ?? 0,
+          link: event.payload.link ?? "",
+          flagged: event.payload.flagged === true,
+          replyNote: "",
+          replyPending: false,
+          budgetMonth: event.payload.budgetMonth ?? "",
         },
         ...requests.filter((request) => request.id !== event.payload.requestId),
       ];
@@ -322,8 +332,8 @@ export function applyEvent(event: WorldEvent): void {
   });
 }
 
-export function setRequests(requests: ClientState["requests"]): void {
-  commit({ ...state, requests, placement: "none" });
+export function setRequests(requests: ClientState["requests"], budget?: BudgetView): void {
+  commit({ ...state, requests, budget: budget ?? state.budget, placement: "none" });
 }
 
 export function setWorldState(world: WorldState): void {

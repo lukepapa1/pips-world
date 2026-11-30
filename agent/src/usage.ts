@@ -1,5 +1,6 @@
 import { ownerDate } from "./clock.js";
 import { getSetting, recordUsageCall, setSetting, usageCallsForDay, type UsageCallRow } from "./db.js";
+import { digestLink, notifyOwner } from "./notify.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 
 export type CallPurpose = "tick" | "diary_followup" | "chat" | "reflection" | "summary" | "retry" | "preview" | "other";
@@ -13,6 +14,7 @@ type Usage = {
   searches: number;
   reads: number;
   builds: number;
+  tools: Record<string, number>;
 };
 
 export type Caps = {
@@ -53,6 +55,7 @@ function loadUsage(): Usage {
     searches: 0,
     reads: 0,
     builds: 0,
+    tools: {},
   };
   const raw = getSetting(USAGE_KEY);
   if (!raw) return empty;
@@ -68,6 +71,7 @@ function loadUsage(): Usage {
       searches: numberOrZero(parsed.searches),
       reads: numberOrZero(parsed.reads),
       builds: numberOrZero(parsed.builds),
+      tools: toolMap(parsed.tools),
     };
   } catch {
     return empty;
@@ -76,6 +80,67 @@ function loadUsage(): Usage {
 
 function numberOrZero(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function toolMap(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object") return {};
+  const out: Record<string, number> = {};
+  for (const [key, count] of Object.entries(value)) {
+    if (!/^[a-z_]{1,40}$/.test(key)) continue;
+    if (typeof count === "number" && Number.isFinite(count) && count > 0) out[key] = Math.floor(count);
+  }
+  return out;
+}
+
+export function spendPerMillion(): number {
+  const raw = Number(process.env.USD_PER_MILLION_TOKENS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 0.1;
+}
+
+export function spendCapUsd(): number {
+  return runtimeConfig().dailySpendCap;
+}
+
+export function spendTodayUsd(): number {
+  return Math.round((loadUsage().tokens / 1_000_000) * spendPerMillion() * 10_000) / 10_000;
+}
+
+export function spendLeft(): boolean {
+  const cap = spendCapUsd();
+  if (cap <= 0) return false;
+  return spendTodayUsd() < cap;
+}
+
+function maybeAlertSpend(): void {
+  const cap = spendCapUsd();
+  if (cap <= 0) return;
+  const spent = spendTodayUsd();
+  if (spent < cap * 0.8) return;
+  const day = localDate();
+  if (getSetting("spend_alert_day") === day) return;
+  setSetting("spend_alert_day", day);
+  console.log(`API spend is ${spent.toFixed(2)} of ${cap.toFixed(2)}, past 80%.`);
+  void notifyOwner("cost", {
+    title: "API spend is past 80%",
+    body: `Today's estimated spend is $${spent.toFixed(2)} of the $${cap.toFixed(2)} cap.`,
+    url: digestLink(),
+  });
+}
+
+export function toolTickCap(): number {
+  return runtimeConfig().toolCallsPerTick;
+}
+
+export function toolDayBlock(name: string): string | null {
+  const used = loadUsage().tools[name] ?? 0;
+  if (used >= runtimeConfig().toolCallsPerDay) return `${name} is rate limited for today.`;
+  return null;
+}
+
+export function noteTool(name: string): void {
+  const usage = loadUsage();
+  usage.tools[name] = (usage.tools[name] ?? 0) + 1;
+  saveUsage(usage);
 }
 
 function saveUsage(usage: Usage): void {
@@ -171,6 +236,7 @@ export function noteTokens(count: number): void {
   const usage = loadUsage();
   usage.tokens += Math.ceil(count);
   saveUsage(usage);
+  maybeAlertSpend();
 }
 
 export function tokensToday(): number {

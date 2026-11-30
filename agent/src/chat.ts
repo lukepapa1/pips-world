@@ -17,12 +17,12 @@ import {
   saveEvents,
 } from "./db.js";
 import { broadcast } from "./hub.js";
-import { BusyError, CapError, LlmError, RateLimitError, speak, type Meter } from "./llm.js";
+import { assertModelBudget, BusyError, CapError, LlmError, RateLimitError, speak, type Meter } from "./llm.js";
 import { currentWorldState } from "./season.js";
 import { memorySnapshot } from "./tools.js";
 import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentTick } from "./tickState.js";
-import { callsLeft, chatCap, chatsLeft, noteCall, noteChat, noteTokens, tokensLeft } from "./usage.js";
+import { chatCap, chatsLeft, noteCall, noteChat, noteTokens } from "./usage.js";
 
 const CHAT_PROMPT = `You are Pip. Speak in the first person, in short friendly replies.
 
@@ -65,8 +65,7 @@ export type ChatResult = {
 function meter(): Meter {
   return {
     chargeCall() {
-      if (!callsLeft()) throw new CapError("calls");
-      if (!tokensLeft()) throw new CapError("tokens");
+      assertModelBudget();
       noteCall();
     },
     addTokens: noteTokens,

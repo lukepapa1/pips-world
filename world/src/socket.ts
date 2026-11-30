@@ -116,7 +116,7 @@ export function connect(): void {
       return;
     }
     if (message.type === "requests") {
-      setRequests(message.requests);
+      setRequests(message.requests, message.budget);
       return;
     }
     if (message.type === "land") {

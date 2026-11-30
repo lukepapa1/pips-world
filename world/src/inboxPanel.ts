@@ -42,8 +42,37 @@ function receipt(label: string, done: boolean): string {
   return `<span class="${done ? "done" : ""}">${esc(label)}</span>`;
 }
 
+function money(value: number): string {
+  const cents = Math.round(value * 100);
+  const abs = Math.abs(cents);
+  return `${cents < 0 ? "-" : ""}$${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+function statusLabel(status: string): string {
+  if (status === "waiting") return "Waiting";
+  if (status === "approved") return "Approved";
+  if (status === "denied") return "Denied";
+  if (status === "expired") return "Expired";
+  if (status === "owner_to_purchase") return "Owner to purchase";
+  if (status === "purchased") return "Bought";
+  return "Waiting";
+}
+
+function budgetStrip(state: ClientState): string {
+  const budget = state.budget ?? { month: "", budget: 0, approved: 0, spent: 0, remaining: 0 };
+  const month = budget.month || "This month";
+  return `<article class="inbox-card">
+    <div class="inbox-row">
+      <p class="inbox-kind">Budget</p>
+      <h3>${esc(month)}</h3>
+      <p>Set aside ${money(budget.budget)}. Approved ${money(budget.approved)}. Spent ${money(budget.spent)}. Remaining ${money(budget.remaining)}.</p>
+      <p><a href="/admin">Today's cost</a></p>
+    </div>
+  </article>`;
+}
+
 export function inboxCount(state: ClientState): number {
-  const requests = state.requests.filter((item) => item.status === "waiting").length;
+  const requests = state.requests.filter((item) => item.status === "waiting" || item.status === "owner_to_purchase").length;
   const blueprints = state.blueprints.filter(
     (item) => item.status === "pending" && !coveredByRequest(state, item.name, item.version),
   ).length;
@@ -57,26 +86,37 @@ export function inboxMarkup(state: ClientState, connected: boolean): string {
   }
   const cards: string[] = [];
   const requests = [...state.requests].sort((a, b) => {
-    if (a.status === "waiting" && b.status !== "waiting") return -1;
-    if (b.status === "waiting" && a.status !== "waiting") return 1;
+    const open = (status: string) => (status === "waiting" || status === "owner_to_purchase" ? 0 : 1);
+    const byStatus = open(a.status) - open(b.status);
+    if (byStatus !== 0) return byStatus;
     return b.createdAt.localeCompare(a.createdAt);
   });
   for (const request of requests) {
     const waiting = request.status === "waiting";
+    const buying = request.status === "owner_to_purchase";
     const reminder = request.remindedAt ? `<p class="reminder">This has been waiting. One reminder is enough for now.</p>` : "";
+    const cost = request.estimatedCost > 0 ? `<p>Estimated cost ${money(request.estimatedCost)}</p>` : "";
+    const link = request.link
+      ? `<p><a href="${esc(request.link)}" target="_blank" rel="noopener noreferrer">${esc(request.link)}</a></p>`
+      : "";
+    const flag = request.flagged ? `<p class="over-budget">Over the remaining budget.</p>` : "";
+    const purchaseNote = request.estimatedCost > 0 ? `<p>You buy this yourself. Pip has no payment details.</p>` : "";
     const actions = waiting
       ? `<label class="inbox-note">Note <input type="text" maxlength="200" data-note-for="${esc(request.id)}" placeholder="Optional note" /></label>
         <div class="row-actions">
           <button type="button" data-decision="approved" data-id="${esc(request.id)}" data-swipe="approve">Approve</button>
           <button type="button" class="danger" data-decision="denied" data-id="${esc(request.id)}" data-swipe="deny">Deny</button>
+          <button type="button" class="ghost" data-reply="${esc(request.id)}">Reply</button>
         </div>
         <div class="row-actions quick">
           <button type="button" data-decision="approved" data-id="${esc(request.id)}" data-note="Yes, go ahead">Yes, go ahead</button>
           <button type="button" class="ghost" data-decision="denied" data-id="${esc(request.id)}" data-note="Not now">Not now</button>
           <button type="button" class="ghost" data-decision="denied" data-id="${esc(request.id)}" data-note="Not that, try something else">Not that, try something else</button>
         </div>`
-      : "";
-    const status = request.status === "waiting" ? "Waiting" : request.status === "approved" ? "Approved" : request.status === "denied" ? "Denied" : "Expired";
+      : buying
+        ? `<div class="row-actions"><button type="button" data-purchase-done="${esc(request.id)}">I bought this</button></div>`
+        : "";
+    const status = statusLabel(request.status);
     const shot = workshopShot(request);
     const rollback = workshopRollback(request);
     cards.push(`<article class="inbox-card request ${esc(request.status)}">
@@ -84,8 +124,13 @@ export function inboxMarkup(state: ClientState, connected: boolean): string {
         <p class="inbox-kind">${request.kind === "mechanic" ? "Workshop" : request.kind === "publish" ? "Publish" : "Request"}</p>
         <h3>${esc(request.title)}</h3>
         <p>${withLinks(request.body)}</p>
+        ${cost}
+        ${link}
+        ${flag}
+        ${purchaseNote}
         ${shot}
         ${rollback}
+        ${request.replyNote ? `<p>Reply: ${esc(request.replyNote)}</p>` : ""}
         ${request.ownerNote ? `<p>Note: ${esc(request.ownerNote)}</p>` : ""}
         ${request.effect ? `<p>${esc(request.effect)}</p>` : ""}
         ${reminder}
@@ -133,10 +178,11 @@ export function inboxMarkup(state: ClientState, connected: boolean): string {
       </div>
     </article>`);
   }
-  if (cards.length === 0) {
-    return `<div class="empty-state"><h3>Nothing needs you</h3><p>When Pip asks for something, waits on a blueprint, or finishes a day, it shows up here.</p></div>`;
-  }
-  return cards.join("");
+  const body =
+    cards.length === 0
+      ? `<div class="empty-state"><h3>Nothing needs you</h3><p>When Pip asks for something, waits on a blueprint, or finishes a day, it shows up here.</p></div>`
+      : cards.join("");
+  return `${budgetStrip(state)}${body}`;
 }
 
 export function bindInboxSwipe(root: HTMLElement): void {

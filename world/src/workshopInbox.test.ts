@@ -17,6 +17,12 @@ function request(partial: Pick<RequestRow, "title" | "body" | "status" | "target
     blocks: "",
     whileWaiting: "",
     remindedAt: null,
+    estimatedCost: 0,
+    link: "",
+    flagged: false,
+    replyNote: "",
+    replyPending: false,
+    budgetMonth: "",
     ...partial,
   };
 }

@@ -12,6 +12,8 @@ test("a decision is delivered once, and a waiting request does not get re-filed"
   delete process.env.NTFY_TOPIC;
   delete process.env.VAPID_PUBLIC_KEY;
   delete process.env.VAPID_PRIVATE_KEY;
+  const config = await import("./runtimeConfig.js");
+  config.loadRuntimeConfig();
   const db = await import("./db.js");
   const requests = await import("./requests.js");
   const tools = await import("./tools.js");

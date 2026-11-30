@@ -19,6 +19,12 @@ const waiting: RequestRow = {
   whileWaiting: "",
   target: "",
   remindedAt: "2026-11-29T01:00:00.000Z",
+  estimatedCost: 0,
+  link: "",
+  flagged: false,
+  replyNote: "",
+  replyPending: false,
+  budgetMonth: "",
 };
 
 const decided: RequestRow = {
@@ -68,4 +74,50 @@ test("the inbox shows decisions, notes, and receipts", () => {
   assert.match(html, /Seen by Pip/);
   assert.match(html, /Acknowledged/);
   assert.match(html, /One reminder is enough/);
+  assert.match(html, /Reply/);
+  assert.match(html, /Today's cost/);
+});
+
+test("a purchase shows the cost, the flag, and the buy step", () => {
+  const html = inboxMarkup(
+    {
+      requests: [
+        {
+          ...waiting,
+          id: "bell",
+          title: "A brass bell",
+          body: "For the gate.",
+          kind: "request",
+          remindedAt: null,
+          estimatedCost: 12,
+          link: "https://example.com/bell",
+          flagged: true,
+          status: "waiting",
+        },
+        {
+          ...waiting,
+          id: "kettle",
+          title: "A blue kettle",
+          body: "For tea.",
+          kind: "request",
+          remindedAt: null,
+          estimatedCost: 8,
+          status: "owner_to_purchase",
+          effect: "Marked owner to purchase. The owner will buy this. Pip has no payment details.",
+        },
+      ],
+      blueprints: [],
+      digests: [],
+      budget: { month: "2026-11", budget: 20, approved: 8, spent: 0, remaining: 12 },
+    } as never,
+    true,
+  );
+  assert.match(html, /Estimated cost \$12\.00/);
+  assert.match(html, /Over the remaining budget/);
+  assert.match(html, /You buy this yourself/);
+  assert.match(html, /https:\/\/example\.com\/bell/);
+  assert.match(html, /I bought this/);
+  assert.match(html, /Owner to purchase/);
+  assert.match(html, /Set aside \$20\.00/);
+  assert.match(html, /Remaining \$12\.00/);
 });

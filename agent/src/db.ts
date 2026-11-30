@@ -117,7 +117,7 @@ function migrate(): void {
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       body TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('waiting', 'approved', 'denied', 'expired')),
+      status TEXT NOT NULL CHECK (status IN ('waiting', 'approved', 'denied', 'expired', 'owner_to_purchase', 'purchased')),
       created_at TEXT NOT NULL,
       decided_at TEXT,
       owner_note TEXT NOT NULL DEFAULT '',
@@ -128,7 +128,19 @@ function migrate(): void {
       blocks TEXT NOT NULL DEFAULT '',
       while_waiting TEXT NOT NULL DEFAULT '',
       target TEXT NOT NULL DEFAULT '',
-      reminded_at TEXT
+      reminded_at TEXT,
+      estimated_cost REAL NOT NULL DEFAULT 0,
+      link TEXT NOT NULL DEFAULT '',
+      flagged INTEGER NOT NULL DEFAULT 0,
+      reply_note TEXT NOT NULL DEFAULT '',
+      reply_pending INTEGER NOT NULL DEFAULT 0,
+      budget_month TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS budget_ledger (
+      month TEXT PRIMARY KEY,
+      approved REAL NOT NULL DEFAULT 0,
+      spent REAL NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS tick_context_log (
@@ -383,6 +395,7 @@ function migrate(): void {
   ensureDiaryHidden();
   ensureDiaryTraits();
   ensureRequestShape();
+  ensurePurchaseRequests();
   db.prepare(
     `INSERT INTO settings (key, value) VALUES ('paused', '0')
      ON CONFLICT(key) DO NOTHING`,
@@ -459,6 +472,81 @@ function ensureRequestShape(): void {
       DROP TABLE requests;
       ALTER TABLE requests_next RENAME TO requests;
     `);
+  });
+  tx();
+}
+
+function ensurePurchaseRequests(): void {
+  const meta = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'`).get() as
+    | { sql: string }
+    | undefined;
+  if (!meta) return;
+  const columns = db.prepare(`PRAGMA table_info(requests)`).all() as Array<{ name: string }>;
+  const names = new Set(columns.map((column) => column.name));
+  const ready =
+    meta.sql.includes("'owner_to_purchase'") &&
+    meta.sql.includes("'purchased'") &&
+    names.has("estimated_cost") &&
+    names.has("link") &&
+    names.has("flagged") &&
+    names.has("reply_note") &&
+    names.has("reply_pending") &&
+    names.has("budget_month");
+  if (ready) return;
+  const shared = [
+    "id",
+    "title",
+    "body",
+    "created_at",
+    "decided_at",
+    "owner_note",
+    "delivered_at",
+    "acknowledged_at",
+    "effect",
+    "kind",
+    "blocks",
+    "while_waiting",
+    "target",
+    "reminded_at",
+    "estimated_cost",
+    "link",
+    "flagged",
+    "reply_note",
+    "reply_pending",
+    "budget_month",
+  ].filter((name) => names.has(name));
+  const statusSql = names.has("status") ? `CASE status WHEN 'pending' THEN 'waiting' ELSE status END` : `'waiting'`;
+  const tx = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE requests_next (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('waiting', 'approved', 'denied', 'expired', 'owner_to_purchase', 'purchased')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        owner_note TEXT NOT NULL DEFAULT '',
+        delivered_at TEXT,
+        acknowledged_at TEXT,
+        effect TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'request',
+        blocks TEXT NOT NULL DEFAULT '',
+        while_waiting TEXT NOT NULL DEFAULT '',
+        target TEXT NOT NULL DEFAULT '',
+        reminded_at TEXT,
+        estimated_cost REAL NOT NULL DEFAULT 0,
+        link TEXT NOT NULL DEFAULT '',
+        flagged INTEGER NOT NULL DEFAULT 0,
+        reply_note TEXT NOT NULL DEFAULT '',
+        reply_pending INTEGER NOT NULL DEFAULT 0,
+        budget_month TEXT NOT NULL DEFAULT ''
+      );
+    `);
+    db.exec(
+      `INSERT INTO requests_next (status, ${shared.join(", ")})
+       SELECT ${statusSql}, ${shared.join(", ")} FROM requests`,
+    );
+    db.exec(`DROP TABLE requests; ALTER TABLE requests_next RENAME TO requests;`);
   });
   tx();
 }
@@ -903,7 +991,15 @@ type RequestSql = {
   while_waiting: string | null;
   target: string | null;
   reminded_at: string | null;
+  estimated_cost: number | null;
+  link: string | null;
+  flagged: number | null;
+  reply_note: string | null;
+  reply_pending: number | null;
+  budget_month: string | null;
 };
+
+const REQUEST_STATUSES = new Set(["waiting", "approved", "denied", "expired", "owner_to_purchase", "purchased"]);
 
 function mapRequest(row: RequestSql): RequestRow {
   const status = row.status === "pending" ? "waiting" : row.status;
@@ -911,7 +1007,7 @@ function mapRequest(row: RequestSql): RequestRow {
     id: row.id,
     title: row.title,
     body: row.body,
-    status: status === "approved" || status === "denied" || status === "expired" ? status : "waiting",
+    status: REQUEST_STATUSES.has(status) ? (status as RequestRow["status"]) : "waiting",
     createdAt: row.created_at,
     decidedAt: row.decided_at,
     ownerNote: row.owner_note ?? "",
@@ -923,6 +1019,12 @@ function mapRequest(row: RequestSql): RequestRow {
     whileWaiting: row.while_waiting ?? "",
     target: row.target ?? "",
     remindedAt: row.reminded_at,
+    estimatedCost: typeof row.estimated_cost === "number" && Number.isFinite(row.estimated_cost) ? row.estimated_cost : 0,
+    link: row.link ?? "",
+    flagged: row.flagged === 1,
+    replyNote: row.reply_note ?? "",
+    replyPending: row.reply_pending === 1,
+    budgetMonth: row.budget_month ?? "",
   };
 }
 
@@ -930,7 +1032,8 @@ export function listRequests(): RequestRow[] {
   const rows = db
     .prepare(
       `SELECT id, title, body, status, created_at, decided_at, owner_note, delivered_at, acknowledged_at,
-              effect, kind, blocks, while_waiting, target, reminded_at
+              effect, kind, blocks, while_waiting, target, reminded_at,
+              estimated_cost, link, flagged, reply_note, reply_pending, budget_month
        FROM requests ORDER BY created_at DESC`,
     )
     .all() as RequestSql[];
@@ -1011,14 +1114,14 @@ export function getSetting(key: string): string | null {
   return row?.value ?? null;
 }
 
-export type PushKind = "digest" | "request" | "project" | "quiet";
+export type PushKind = "digest" | "request" | "project" | "quiet" | "cost";
 
 export type PushPrefs = Record<PushKind, boolean>;
 
-const PUSH_KINDS: PushKind[] = ["digest", "request", "project", "quiet"];
+const PUSH_KINDS: PushKind[] = ["digest", "request", "project", "quiet", "cost"];
 
 export function pushPrefs(): PushPrefs {
-  const prefs: PushPrefs = { digest: true, request: true, project: true, quiet: true };
+  const prefs: PushPrefs = { digest: true, request: true, project: true, quiet: true, cost: true };
   const raw = getSetting("push_prefs");
   if (!raw) return prefs;
   try {
@@ -1144,8 +1247,9 @@ function persist(event: WorldEvent): void {
       db.prepare(
         `INSERT INTO requests (
            id, title, body, status, created_at, decided_at, owner_note, delivered_at, acknowledged_at,
-           effect, kind, blocks, while_waiting, target, reminded_at
-         ) VALUES (?, ?, ?, 'waiting', ?, NULL, '', NULL, NULL, '', ?, ?, ?, ?, NULL)`,
+           effect, kind, blocks, while_waiting, target, reminded_at,
+           estimated_cost, link, flagged, reply_note, reply_pending, budget_month
+         ) VALUES (?, ?, ?, 'waiting', ?, NULL, '', NULL, NULL, '', ?, ?, ?, ?, NULL, ?, ?, ?, '', 0, ?)`,
       ).run(
         event.payload.requestId,
         event.payload.title,
@@ -1155,6 +1259,10 @@ function persist(event: WorldEvent): void {
         event.payload.blocks ?? "",
         event.payload.whileWaiting ?? "",
         event.payload.target ?? "",
+        event.payload.estimatedCost ?? 0,
+        event.payload.link ?? "",
+        event.payload.flagged ? 1 : 0,
+        event.payload.budgetMonth ?? "",
       );
       break;
     case "request_decision":
@@ -1218,7 +1326,7 @@ export function saveEvents(events: WorldEvent[]): void {
 
 export function decideRequest(
   requestId: string,
-  decision: "approved" | "denied" | "expired",
+  decision: "approved" | "denied" | "expired" | "owner_to_purchase" | "purchased",
   tick: number,
   extra: { note?: string; effect?: string } = {},
 ): WorldEvent | null {
@@ -1251,6 +1359,65 @@ export function decideRequest(
   });
   tx();
   return written ? event : null;
+}
+
+export function setRequestReply(id: string, note: string): boolean {
+  const result = db
+    .prepare(`UPDATE requests SET reply_note = ?, reply_pending = 1 WHERE id = ? AND status = 'waiting'`)
+    .run(note, id);
+  return result.changes > 0;
+}
+
+export function clearRequestReply(id: string): void {
+  db.prepare(`UPDATE requests SET reply_pending = 0 WHERE id = ?`).run(id);
+}
+
+export function fulfillPurchase(id: string, effect: string): boolean {
+  const result = db
+    .prepare(
+      `UPDATE requests
+       SET status = 'purchased', effect = ?, delivered_at = NULL, acknowledged_at = NULL
+       WHERE id = ? AND status = 'owner_to_purchase'`,
+    )
+    .run(effect, id);
+  return result.changes > 0;
+}
+
+export function readLedger(month: string): { approved: number; spent: number } {
+  const row = db.prepare(`SELECT approved, spent FROM budget_ledger WHERE month = ?`).get(month) as
+    | { approved: number; spent: number }
+    | undefined;
+  const approved = typeof row?.approved === "number" && Number.isFinite(row.approved) ? row.approved : 0;
+  const spent = typeof row?.spent === "number" && Number.isFinite(row.spent) ? row.spent : 0;
+  return { approved, spent };
+}
+
+export function addLedger(month: string, field: "approved" | "spent", amount: number): void {
+  if (!month || !Number.isFinite(amount) || amount <= 0) return;
+  const approved = field === "approved" ? amount : 0;
+  const spent = field === "spent" ? amount : 0;
+  const column = field === "approved" ? "approved" : "spent";
+  db.prepare(
+    `INSERT INTO budget_ledger (month, approved, spent) VALUES (?, ?, ?)
+     ON CONFLICT(month) DO UPDATE SET ${column} = ${column} + excluded.${column}`,
+  ).run(month, approved, spent);
+}
+
+export function toolUsageSince(iso: string): { tool: string; calls: number; errors: number }[] {
+  const rows = db.prepare(`SELECT tool, error FROM tool_calls WHERE created_at >= ?`).all(iso) as Array<{
+    tool: string;
+    error: string | null;
+  }>;
+  const map = new Map<string, { calls: number; errors: number }>();
+  for (const row of rows) {
+    const current = map.get(row.tool) ?? { calls: 0, errors: 0 };
+    current.calls += 1;
+    if (row.error) current.errors += 1;
+    map.set(row.tool, current);
+  }
+  return [...map.entries()]
+    .map(([tool, stats]) => ({ tool, calls: stats.calls, errors: stats.errors }))
+    .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
 
 export function setPausedFlag(paused: boolean, tick: number): WorldEvent | null {

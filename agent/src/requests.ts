@@ -3,13 +3,17 @@ import { placeByQuery, type RequestRow, type WorldEvent } from "@pips/shared";
 import { approveBlueprint } from "./blueprints.js";
 import { ownerDate } from "./clock.js";
 import { DeployFailed, holdDraft, releaseDraft } from "./deploy.js";
+import { budgetMonth, cents, commitApproved, commitSpent, ledgerView, money, overBudget } from "./budget.js";
 import {
+  clearRequestReply,
   decideRequest,
+  fulfillPurchase,
   listRequests,
   logTickContext,
   makeEvent,
   patchRequest,
   saveEvents,
+  setRequestReply,
 } from "./db.js";
 import { nearDuplicate } from "./duplicates.js";
 import { broadcast } from "./hub.js";
@@ -38,7 +42,7 @@ export function ageOf(iso: string, now = Date.now()): string {
 }
 
 function publishRequests(): void {
-  broadcast({ type: "requests", requests: listRequests() });
+  broadcast({ type: "requests", requests: listRequests(), budget: ledgerView() });
 }
 
 function filedToday(now = new Date()): number {
@@ -64,6 +68,8 @@ export function fileRequest(input: {
   blocks?: string;
   whileWaiting?: string;
   target?: string;
+  estimatedCost?: number;
+  link?: string;
 }): { ok: true; id: string; result: string } | { ok: false; result: string } {
   const title = input.title.trim().slice(0, 120);
   const body = input.body.trim().slice(0, 2000);
@@ -86,6 +92,9 @@ export function fileRequest(input: {
   if (filedToday() >= caps.dailyRequestCap) {
     return { ok: false, result: `${caps.dailyRequestCap} requests were already filed today. This one was not sent.` };
   }
+  const estimatedCost = input.estimatedCost ?? 0;
+  const link = (input.link ?? "").trim().slice(0, 300);
+  const flagged = overBudget(estimatedCost);
   const event = makeEvent<Extract<WorldEvent, { kind: "request" }>>(
     "request",
     {
@@ -96,11 +105,21 @@ export function fileRequest(input: {
       blocks: (input.blocks ?? "").trim().slice(0, 300),
       whileWaiting: (input.whileWaiting ?? "").trim().slice(0, 300),
       target: (input.target ?? "").trim().slice(0, 120),
+      estimatedCost,
+      link,
+      flagged,
+      budgetMonth: budgetMonth(),
     },
     input.tick,
   );
   publish(event);
-  return { ok: true, id: event.payload.requestId, result: `Filed for the owner: ${title}.` };
+  const costLine = cents(estimatedCost) > 0 ? ` Estimated cost ${money(estimatedCost)}.` : "";
+  const flagLine = flagged ? " It is over the remaining budget, so it is flagged." : "";
+  return {
+    ok: true,
+    id: event.payload.requestId,
+    result: `Filed for the owner: ${title}.${costLine} Remaining budget ${money(ledgerView().remaining)}.${flagLine}`,
+  };
 }
 
 function effectFor(row: RequestRow, decision: "approved" | "denied" | "expired", tick: number): string {
@@ -154,6 +173,15 @@ export function settleRequest(
 ): WorldEvent | null {
   const row = listRequests().find((item) => item.id === requestId);
   if (!row || row.status !== "waiting") return null;
+  if (decision === "approved" && cents(row.estimatedCost) > 0) {
+    const effect = "Marked owner to purchase. The owner will buy this. Pip has no payment details.";
+    const event = decideRequest(requestId, "owner_to_purchase", tick, { note, effect });
+    if (event) {
+      commitApproved(row.budgetMonth, row.estimatedCost);
+      publishRequests();
+    }
+    return event;
+  }
   const effect = effectFor(row, decision, tick);
   const event = decideRequest(requestId, decision, tick, { note, effect });
   if (event) publishRequests();
@@ -185,28 +213,76 @@ export function sweepRequests(tick: number, now = Date.now()): void {
   if (changed) publishRequests();
 }
 
+export function replyToRequest(id: string, note: string): string | null {
+  const text = note.trim().slice(0, 200);
+  if (!text) return "A note is needed.";
+  if (!setRequestReply(id, text)) return "That request is no longer waiting.";
+  publishRequests();
+  return null;
+}
+
+export function completePurchase(id: string, tick: number): WorldEvent | null {
+  const row = listRequests().find((item) => item.id === id);
+  if (!row || row.status !== "owner_to_purchase") return null;
+  const effect = "The owner bought it and marked it done.";
+  if (!fulfillPurchase(id, effect)) return null;
+  commitSpent(row.budgetMonth, row.estimatedCost);
+  const event = makeEvent<Extract<WorldEvent, { kind: "request_decided" }>>(
+    "request_decided",
+    {
+      requestId: id,
+      decision: "purchased",
+      title: row.title,
+      note: row.ownerNote,
+      effect,
+    },
+    tick,
+  );
+  saveEvents([event]);
+  publishRequests();
+  return event;
+}
+
+function decisionLabel(status: string): string {
+  if (status === "owner_to_purchase") return "owner to purchase";
+  if (status === "purchased") return "purchased";
+  return status;
+}
+
 export function takeAnswers(tick: number): { text: string; ids: string[] } {
   const rows = listRequests().filter(
     (row) => row.decidedAt && !row.deliveredAt && row.status !== "waiting",
   );
+  const replies = listRequests().filter((row) => row.status === "waiting" && row.replyPending);
   const ids = rows.map((row) => row.id);
   logTickContext(tick, ids);
-  if (rows.length === 0) return { text: "", ids: [] };
-  console.log(
-    `Tick ${tick} delivered ${rows.length} decision(s): ${rows.map((row) => `${row.status} “${row.title}”`).join("; ")}.`,
-  );
+  if (rows.length === 0 && replies.length === 0) return { text: "", ids: [] };
+  if (rows.length > 0) {
+    console.log(
+      `Tick ${tick} delivered ${rows.length} decision(s): ${rows.map((row) => `${row.status} “${row.title}”`).join("; ")}.`,
+    );
+  }
   const now = new Date().toISOString();
   const lines = rows.map((row) => {
     patchRequest(row.id, { deliveredAt: now });
     const note = row.ownerNote.trim() || "none";
     const effect = row.effect.trim() || "nothing else changed";
-    return `- ${row.id}: You asked “${row.title}”. Decision: ${row.status}. Note: ${note}. What changed: ${effect}. Call acknowledge_decision once, with your own plan.`;
+    return `- ${row.id}: You asked “${row.title}”. Decision: ${decisionLabel(row.status)}. Note: ${note}. What changed: ${effect}. Call acknowledge_decision once, with your own plan.`;
   });
+  const replyLines = replies.map((row) => {
+    clearRequestReply(row.id);
+    const note = row.replyNote.trim() || "none";
+    return `- ${row.id}: You asked “${row.title}”. The owner replied, and this request is still waiting. Note: ${note}.`;
+  });
+  const parts: string[] = [];
+  if (lines.length > 0) {
+    parts.push(["Answers to your requests:", ...lines, "Each decision is told once. Do not ask again."].join("\n"));
+  }
+  if (replyLines.length > 0) {
+    parts.push(["Notes from the owner:", ...replyLines, "These requests are still waiting. Carry on, and do not re-ask."].join("\n"));
+  }
   publishRequests();
-  return {
-    text: ["Answers to your requests:", ...lines, "Each decision is told once. Do not ask again."].join("\n"),
-    ids,
-  };
+  return { text: parts.join("\n\n"), ids };
 }
 
 export function finishAcknowledgements(ids: string[]): void {
@@ -238,10 +314,15 @@ export function myRequestsText(): string {
   return rows
     .map((row) => {
       const age = ageOf(row.createdAt);
-      if (row.status === "waiting") return `- ${row.id} waiting ${age}: ${row.title}`;
+      const cost = cents(row.estimatedCost) > 0 ? ` Cost ${money(row.estimatedCost)}.` : "";
+      const flag = row.flagged ? " Flagged: over the remaining budget." : "";
+      if (row.status === "waiting") {
+        const reply = row.replyNote.trim() ? ` Owner note: ${row.replyNote.trim()}.` : "";
+        return `- ${row.id} waiting ${age}: ${row.title}.${cost}${flag}${reply}`;
+      }
       const note = row.ownerNote.trim() ? ` Note: ${row.ownerNote.trim()}` : "";
       const effect = row.effect.trim() ? ` What changed: ${row.effect.trim()}` : "";
-      return `- ${row.id} ${row.status} (filed ${age} ago): ${row.title}.${note}${effect}`;
+      return `- ${row.id} ${decisionLabel(row.status)} (filed ${age} ago): ${row.title}.${cost}${note}${effect}`;
     })
     .join("\n");
 }

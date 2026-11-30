@@ -18,7 +18,11 @@ export function eventLabel(event: WorldEvent): string {
     case "request_decision":
       return event.payload.decision === "approved" ? "Approved" : "Denied";
     case "request_decided":
-      return event.payload.decision === "approved" ? "Approved" : event.payload.decision === "denied" ? "Denied" : "Expired";
+      if (event.payload.decision === "approved") return "Approved";
+      if (event.payload.decision === "denied") return "Denied";
+      if (event.payload.decision === "owner_to_purchase") return "To buy";
+      if (event.payload.decision === "purchased") return "Bought";
+      return "Expired";
     case "pause":
       return "Paused";
     case "resume":
@@ -72,6 +76,10 @@ export function eventText(event: WorldEvent): string {
       const note = event.payload.note ? ` Note: ${event.payload.note}` : "";
       const effect = event.payload.effect ? ` ${event.payload.effect}` : "";
       if (event.payload.decision === "expired") return `“${event.payload.title}” expired with no answer.${effect}`;
+      if (event.payload.decision === "owner_to_purchase") {
+        return `You will buy “${event.payload.title}” yourself.${note}${effect}`;
+      }
+      if (event.payload.decision === "purchased") return `You bought “${event.payload.title}”.${note}${effect}`;
       return event.payload.decision === "approved"
         ? `You approved “${event.payload.title}”.${note}${effect}`
         : `You denied “${event.payload.title}”.${note}${effect}`;

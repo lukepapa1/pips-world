@@ -199,6 +199,17 @@ export function ownerDate(instant: Date, config: ClockConfig = readClockConfig()
   return dt.toISODate() ?? "";
 }
 
+export function ownerDayStart(instant = new Date(), config: ClockConfig = readClockConfig()): string {
+  const date = ownerDate(instant, config);
+  const dt = DateTime.fromISO(date, { zone: config.zone }).set({
+    hour: config.dayStartHour,
+    minute: 0,
+    second: 0,
+    millisecond: 0,
+  });
+  return dt.toUTC().toISO() ?? instant.toISOString();
+}
+
 export function villageClock(instant = new Date(), config: ClockConfig = readClockConfig()): VillageClock {
   const dt = DateTime.fromJSDate(instant, { zone: config.zone });
   const marks = sunMarks(instant, config);

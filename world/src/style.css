@@ -554,6 +554,7 @@ button:disabled {
 .request.denied .status { color: var(--clay); }
 .request.pending .status, .request.waiting .status { color: #8a5a2a; }
 .request.expired .status { color: var(--muted); }
+.over-budget { color: var(--clay); font-weight: 600; }
 .inbox-note { display: block; margin-top: 8px; }
 .inbox-note input { width: 100%; margin-top: 4px; }
 .row-actions.quick { flex-wrap: wrap; }

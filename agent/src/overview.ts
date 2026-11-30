@@ -1,5 +1,5 @@
 import { currentWorldState } from "./season.js";
-import { callsToday, caps, tokensToday, usageSnapshot, usageToday } from "./usage.js";
+import { callsToday, caps, spendTodayUsd, tokensToday, usageSnapshot, usageToday } from "./usage.js";
 import {
   listBlueprintNotes,
   listEvents,
@@ -23,11 +23,6 @@ export function isOverviewTab(value: unknown): value is OverviewTab {
 export function publicOverviewEnabled(): boolean {
   const value = process.env.PUBLIC_OVERVIEW;
   return value === "1" || value === "true";
-}
-
-function spendPerMillion(): number {
-  const raw = Number(process.env.USD_PER_MILLION_TOKENS);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 0.1;
 }
 
 function hostOf(url: string): string {
@@ -154,7 +149,7 @@ export function overviewPayload(revealPrivate: boolean) {
             tokenBudget: limits?.tokens ?? 0,
             perTick: rows.length === 0 ? "0" : (rows.length / ticks).toFixed(1),
             purposes: [...purposes.entries()].map(([name, count]) => `${name}: ${count}`).join(", "),
-            spendUsd: Math.round((tokens / 1_000_000) * spendPerMillion() * 10_000) / 10_000,
+            spendUsd: spendTodayUsd(),
           }
         : null,
     },

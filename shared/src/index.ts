@@ -326,7 +326,21 @@ export function isWorldState(value: unknown): value is WorldState {
   );
 }
 
-export type RequestStatus = "waiting" | "approved" | "denied" | "expired";
+export type RequestStatus =
+  | "waiting"
+  | "approved"
+  | "denied"
+  | "expired"
+  | "owner_to_purchase"
+  | "purchased";
+
+export type BudgetView = {
+  month: string;
+  budget: number;
+  approved: number;
+  spent: number;
+  remaining: number;
+};
 
 export type DiaryRow = {
   id: string;
@@ -364,6 +378,12 @@ export type RequestRow = {
   whileWaiting: string;
   target: string;
   remindedAt: string | null;
+  estimatedCost: number;
+  link: string;
+  flagged: boolean;
+  replyNote: string;
+  replyPending: boolean;
+  budgetMonth: string;
 };
 
 type EventBase = {
@@ -403,6 +423,10 @@ export type WorldEvent =
         blocks?: string;
         whileWaiting?: string;
         target?: string;
+        estimatedCost?: number;
+        link?: string;
+        flagged?: boolean;
+        budgetMonth?: string;
       };
     })
   | (EventBase & {
@@ -417,7 +441,7 @@ export type WorldEvent =
       kind: "request_decided";
       payload: {
         requestId: string;
-        decision: "approved" | "denied" | "expired";
+        decision: "approved" | "denied" | "expired" | "owner_to_purchase" | "purchased";
         title: string;
         note: string;
         effect: string;
@@ -574,6 +598,7 @@ export type SnapshotMessage = {
   land: LandView;
   displays?: { creationId: string; building: string; slot: string }[];
   mechanics?: MechanicView;
+  budget?: BudgetView;
 };
 
 export type ServerMessage =
@@ -591,12 +616,14 @@ export type ServerMessage =
   | { type: "creations"; creations: CreationsLibrary }
   | { type: "plots"; plots: PlotRecord[] }
   | { type: "land"; land: LandView }
-  | { type: "requests"; requests: RequestRow[] }
+  | { type: "requests"; requests: RequestRow[]; budget?: BudgetView }
   | { type: "memory_reverted"; file: "identity" | "interests"; version: number }
   | { type: "error"; message: string };
 
 export type ClientMessage =
   | { type: "decide_request"; requestId: string; decision: "approved" | "denied"; note?: string }
+  | { type: "reply_request"; requestId: string; note: string }
+  | { type: "complete_purchase"; requestId: string }
   | { type: "set_paused"; paused: boolean }
   | { type: "hide_diary"; id: string }
   | { type: "mark_diary_read" }

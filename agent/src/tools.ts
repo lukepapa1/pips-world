@@ -7,7 +7,7 @@ import { broadcast } from "./hub.js";
 import type { LookImage, ToolSpec } from "./llm.js";
 import { readMemory, writeMemory } from "./memory.js";
 import { saveStructuredInterests } from "./interests.js";
-import { noteRead, noteSearch, readCap, readsLeft, searchCap, searchesLeft, webCallsPerTick } from "./usage.js";
+import { noteRead, noteSearch, noteTool, readCap, readsLeft, searchCap, searchesLeft, toolDayBlock, toolTickCap, webCallsPerTick } from "./usage.js";
 import { domainOf, formatSearch, openableUrl, readPage, viewImage, webContent, webSearch } from "./web.js";
 import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
@@ -658,18 +658,20 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "request",
     description:
-      "Ask the owner for something you cannot do yourself. Say what you need. A similar request already waiting is returned with its age. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: request(title=\"A public page\", detail=\"I would like this note to be public.\").",
+      "Ask the owner for something you cannot do yourself, including a purchase. item is the thing. reason is why. estimated_cost is dollars, or 0 when it is not a purchase. link is an http or https page, or empty. You never pay and you never see payment details. A similar request already waiting is returned with its age. A request over the remaining budget is flagged. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: request(item=\"A brass bell\", reason=\"For the gate.\", estimated_cost=12, link=\"https://example.com/bell\").",
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Short name for the request." },
-        detail: { type: "string", description: "What you want considered." },
+        item: { type: "string", description: "What you are asking for." },
+        reason: { type: "string", description: "Why you want it." },
+        estimated_cost: { type: "number", description: "Dollars. Use 0 when this is not a purchase." },
+        link: { type: "string", description: "An http or https page for the thing, or empty." },
         blocks: { type: "string", description: "Optional. Work that depends on the answer and should wait." },
         while_waiting: { type: "string", description: "Optional. What you will do in the meantime." },
       },
-      required: ["title", "detail"],
+      required: ["item", "reason", "estimated_cost", "link"],
     },
-    required: ["title", "detail"],
+    required: ["item", "reason", "estimated_cost", "link"],
   },
   {
     name: "my_requests",
@@ -756,6 +758,7 @@ export type ToolFlags = {
   wroteJournal: boolean;
   webCalls: number;
   diaryAsked: boolean;
+  toolUses?: Record<string, number>;
 };
 
 export type ToolOutcome = {
@@ -863,12 +866,26 @@ function textOf(args: Record<string, unknown>, max: number): { text: string; not
   return { text: text.slice(0, max), note: ` Saved the first ${max} characters.` };
 }
 
+function allowTool(name: string, flags: ToolFlags): string | null {
+  const uses = flags.toolUses ?? {};
+  flags.toolUses = uses;
+  const used = uses[name] ?? 0;
+  if (used >= toolTickCap()) return `${name} is rate limited for this tick.`;
+  const blocked = toolDayBlock(name);
+  if (blocked) return blocked;
+  uses[name] = used + 1;
+  noteTool(name);
+  return null;
+}
+
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
   tick: number,
   flags: ToolFlags,
 ): Promise<ToolOutcome> {
+  const limited = allowTool(name, flags);
+  if (limited) return { result: limited, kind: null };
   switch (name) {
     case "move_to":
       return moveTo(args, tick);
@@ -1273,17 +1290,68 @@ function pageKey(url: string): string {
   return bare.endsWith("/") ? bare.slice(0, -1) : bare;
 }
 
+function cleanLink(raw: string): { ok: true; link: string } | { ok: false; error: string } {
+  const text = raw.trim();
+  if (!text) return { ok: true, link: "" };
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return { ok: false, error: "The link must be an http or https address." };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { ok: false, error: "The link must be an http or https address." };
+  }
+  url.username = "";
+  url.password = "";
+  return { ok: true, link: url.toString().slice(0, 300) };
+}
+
+function dollarCost(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value * 100) / 100;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return Math.round(parsed * 100) / 100;
+  }
+  return null;
+}
+
+function filePurchase(args: Record<string, unknown>, tick: number): ToolOutcome {
+  const item = typeof args.item === "string" ? args.item.trim() : "";
+  const reason = typeof args.reason === "string" ? args.reason.trim() : "";
+  if (!item) return { result: explainToolError("request", args, "item is needed."), kind: null };
+  if (!reason) return { result: explainToolError("request", args, "reason is needed."), kind: null };
+  const cost = dollarCost(args.estimated_cost);
+  if (cost === null || cost < 0 || cost > 1_000_000) {
+    return { result: explainToolError("request", args, "estimated_cost must be a dollar amount, or 0."), kind: null };
+  }
+  const link = cleanLink(typeof args.link === "string" ? args.link : "");
+  if (!link.ok) return { result: explainToolError("request", args, link.error), kind: null };
+  const filed = fileRequest({
+    tick,
+    title: item,
+    body: reason,
+    kind: "request",
+    blocks: typeof args.blocks === "string" ? args.blocks : "",
+    whileWaiting: typeof args.while_waiting === "string" ? args.while_waiting : "",
+    estimatedCost: cost,
+    link: link.link,
+  });
+  if (!filed.ok && filed.result.includes("already waiting")) noteDuplicate();
+  return { result: filed.result, kind: filed.ok ? "request" : null };
+}
+
 function propose(kind: "Mechanic" | "Request", args: Record<string, unknown>, tick: number): ToolOutcome {
+  if (kind === "Request") return filePurchase(args, tick);
   const title = typeof args.title === "string" ? args.title.trim() : "";
   const detail = typeof args.detail === "string" ? args.detail.trim() : "";
   if (!title) return { result: "A title is needed.", kind: null };
   if (!detail) return { result: "Say what you want considered.", kind: null };
-  const label = kind === "Request" ? title : `${kind}: ${title}`;
   const filed = fileRequest({
     tick,
-    title: label,
+    title: `${kind}: ${title}`,
     body: detail,
-    kind: kind === "Mechanic" ? "mechanic" : "request",
+    kind: "mechanic",
     blocks: typeof args.blocks === "string" ? args.blocks : "",
     whileWaiting: typeof args.while_waiting === "string" ? args.while_waiting : "",
   });

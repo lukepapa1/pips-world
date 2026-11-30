@@ -23,6 +23,7 @@ const EXAMPLES: Record<string, string> = {
   record_outcome: 'record_outcome(id="ab12cd34", happened="no", note="The tail slipped.")',
   add_learning_note: 'add_learning_note(body="The tail stays inside.", confidence=3, sources="the fence", links="supports Bowline")',
   teach: 'teach(skill="Bowline", explanation="Make a loop, and tuck the tail inside.")',
+  request: 'request(item="A brass bell", reason="For the gate.", estimated_cost=12, link="https://example.com/bell")',
 };
 
 const NAMED_COLOURS: Record<string, string> = {

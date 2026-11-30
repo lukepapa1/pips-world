@@ -50,7 +50,9 @@ import { currentWorldState, setSeasonPreview } from "./season.js";
 import { overviewPayload, publicOverviewEnabled } from "./overview.js";
 import { currentTick } from "./tickState.js";
 import { landView } from "./landStore.js";
-import { settleRequest } from "./requests.js";
+import { adminPage, adminReport } from "./admin.js";
+import { ledgerView } from "./budget.js";
+import { completePurchase, replyToRequest, settleRequest } from "./requests.js";
 import { DeployFailed } from "./deploy.js";
 import { endStudy, growthView, setAwakeHours, setPace, setReadCap } from "./growth.js";
 import {
@@ -94,6 +96,7 @@ function snapshot(): SnapshotMessage {
     land: landView(),
     displays: listDisplays(),
     mechanics: mechanicView(),
+    budget: ledgerView(),
   };
 }
 
@@ -215,6 +218,12 @@ function parseClientMessage(raw: string): ClientMessage | null {
       decision: message.decision,
       note: typeof message.note === "string" ? message.note.slice(0, 200) : "",
     };
+  }
+  if (message.type === "reply_request" && typeof message.requestId === "string" && typeof message.note === "string") {
+    return { type: "reply_request", requestId: message.requestId, note: message.note.slice(0, 200) };
+  }
+  if (message.type === "complete_purchase" && typeof message.requestId === "string") {
+    return { type: "complete_purchase", requestId: message.requestId };
   }
   return null;
 }
@@ -518,6 +527,14 @@ export function startServer(): http.Server {
       sendJson(res, 200, overviewPayload(pathname === "/api/overview"));
       return;
     }
+    if (req.method === "GET" && pathname === "/admin") {
+      sendHtml(res, 200, adminPage());
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/admin") {
+      sendJson(res, 200, adminReport());
+      return;
+    }
     if (req.method === "GET" && pathname === "/api/status") {
       sendJson(res, 200, statusReport());
       return;
@@ -776,6 +793,21 @@ export function startServer(): http.Server {
             if (event) broadcast({ type: "event", event });
           }
         }
+        return;
+      }
+      if (message.type === "reply_request") {
+        const error = replyToRequest(message.requestId, message.note);
+        if (error) socket.send(JSON.stringify({ type: "error", message: error }));
+        return;
+      }
+      if (message.type === "complete_purchase") {
+        const bought = completePurchase(message.requestId, tick);
+        if (!bought) {
+          socket.send(JSON.stringify({ type: "error", message: "That purchase is not waiting on you." }));
+          return;
+        }
+        broadcast({ type: "event", event: bought });
+        console.log(`Purchase marked done: ${message.requestId}`);
         return;
       }
       if (message.type === "set_paused") {

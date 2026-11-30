@@ -9,7 +9,7 @@ import { DateTime } from "luxon";
 import { webContent } from "./web.js";
 import { acceptToolCall } from "./toolArgs.js";
 import { currentSlotId } from "./growth.js";
-import { type CallPurpose, recordModelCall } from "./usage.js";
+import { callsLeft, type CallPurpose, recordModelCall, spendLeft, tokensLeft } from "./usage.js";
 
 export type { CallPurpose };
 
@@ -35,13 +35,25 @@ export class LlmError extends Error {
 }
 
 export class CapError extends Error {
-  readonly limit: "calls" | "tokens";
+  readonly limit: "calls" | "tokens" | "spend";
 
-  constructor(limit: "calls" | "tokens") {
-    super(limit === "calls" ? "Daily call cap reached." : "Daily token cap reached.");
+  constructor(limit: "calls" | "tokens" | "spend") {
+    super(
+      limit === "calls"
+        ? "Daily call cap reached."
+        : limit === "spend"
+          ? "Daily spend cap reached."
+          : "Daily token cap reached.",
+    );
     this.name = "CapError";
     this.limit = limit;
   }
+}
+
+export function assertModelBudget(): void {
+  if (!callsLeft()) throw new CapError("calls");
+  if (!tokensLeft()) throw new CapError("tokens");
+  if (!spendLeft()) throw new CapError("spend");
 }
 
 export type Meter = {

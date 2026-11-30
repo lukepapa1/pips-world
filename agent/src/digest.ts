@@ -15,10 +15,10 @@ import {
   projectsPublishedOn,
   toolFailuresForDay,
 } from "./db.js";
-import { CapError, LlmError, reflectModel, speak } from "./llm.js";
+import { assertModelBudget, CapError, LlmError, reflectModel, speak } from "./llm.js";
 import { readMemory } from "./memory.js";
 import { digestLink, notifyDigest } from "./notify.js";
-import { callsLeft, noteCall, noteTokens, tokensLeft } from "./usage.js";
+import { noteCall, noteTokens } from "./usage.js";
 
 const DIGEST_PROMPT = `You write a short daily digest of Pip's day. Reply with one JSON object and nothing else.
 
@@ -60,8 +60,7 @@ export type GeneratedDigest = {
 function meter() {
   return {
     chargeCall() {
-      if (!callsLeft()) throw new CapError("calls");
-      if (!tokensLeft()) throw new CapError("tokens");
+      assertModelBudget();
       noteCall();
     },
     addTokens: noteTokens,

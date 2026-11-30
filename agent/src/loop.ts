@@ -21,11 +21,13 @@ import {
 import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { advanceJourney, exploreBrief } from "./explore.js";
+import { budgetBrief } from "./budget.js";
 import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
 import { redactSecrets } from "./env.js";
 import { broadcast } from "./hub.js";
 import {
   BusyError,
+  assertModelBudget,
   CapError,
   Chat,
   LlmError,
@@ -49,7 +51,7 @@ import { unseenChatNotes } from "./chat.js";
 import { noteNewProjects } from "./alerts.js";
 import { growthContext } from "./growth.js";
 import { creationContext } from "./creations.js";
-import { callsLeft, caps, noteCall, noteTick, noteTokens, tokensLeft, tokensToday, usageSnapshot, usageSummaryLine } from "./usage.js";
+import { caps, noteCall, noteTick, noteTokens, spendCapUsd, spendTodayUsd, tokensToday, usageSnapshot, usageSummaryLine } from "./usage.js";
 import { clipDiary, joinSections } from "./tickContext.js";
 import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentDecision } from "./growth.js";
@@ -79,7 +81,7 @@ build places, moves, or removes something by blueprint name, only in the village
 
 The world is large and mostly unexplored. The village is the flat ground at the centre. You can go where your curiosity leads. look_around tells you where you are. travel_to starts a walk, and distance costs about one tick per 40 units. You can travel_to a nearer place to break the trip into stops. inspect reads a point of interest. return_home starts the walk back, and you can come home at any point. name_place keeps your own note for a place you have reached. At the end of the day you are walked home to sleep unless you call stay_out. claim_site asks to build outside the village, and only rarely. Keep requests rare.
 
-request files something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
+request(item, reason, estimated_cost, link) asks the owner to buy or allow something. You never pay and you never see payment details. The remaining purchase budget is in this tick's notes. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id. A note from the owner leaves the request waiting.
 
 You can invent a small thing to do from your own interests. A mechanic is JSON, not code: resources with names and icons, a station that runs a recipe, a spawner, a creature, your inventory, and a world stock. Keep it small and charming. You may be inspired by a real game or activity, but do not copy its name, its rules, or its pieces. propose_mechanic(name, spec, reason) saves a draft. test_mechanic(name, ticks) runs that draft in a staging copy and, when the test is clean, asks to add it to the village. It stays a draft until that is approved. list_mechanics and inspect_mechanic read them. interact(station) starts a recipe when you are standing next to a live station. The result goes into your inventory and your diary. You cannot change your limits, caps, approvals, or settings. A mechanic cannot spend money, file a request, publish, or use the network.
 
@@ -137,8 +139,7 @@ function meter(callShare?: number): Meter {
   return {
     chargeCall() {
       if (callShare !== undefined && used >= callShare) throw new CapError("calls");
-      if (!callsLeft()) throw new CapError("calls");
-      if (!tokensLeft()) throw new CapError("tokens");
+      assertModelBudget();
       noteCall();
       used += 1;
     },
@@ -157,9 +158,10 @@ function publishDiary(tick: number, body: string, kinds: string[]): void {
   kinds.push("diary");
 }
 
-function capDiary(limit: "calls" | "tokens" | "ticks"): string {
+function capDiary(limit: "calls" | "tokens" | "spend" | "ticks"): string {
   if (limit === "ticks") return "The day's tick limit is used up, so I stopped after this note.";
   if (limit === "calls") return "The day's call limit is used up, so I stopped after this note.";
+  if (limit === "spend") return "The day's spend cap is used up, so I stopped after this note.";
   return "The day's token limit is used up, so I stopped after this note.";
 }
 
@@ -170,7 +172,7 @@ function finish(tick: number, kinds: string[], message: string): TickResult {
   const used = usageSnapshot();
   const limits = caps();
   console.log(
-    `${message}. Calls ${used.calls}/${limits.calls}. Tokens ${tokensToday()}/${limits.tokens}. Reads ${used.reads}/${runtimeConfig().dailyReadCap}. Searches ${used.searches}/${runtimeConfig().dailySearchCap}. Builds ${used.builds}/${runtimeConfig().dailyBuildCap}. Duplicates rejected today: ${duplicatesRejected()}.`,
+    `${message}. Calls ${used.calls}/${limits.calls}. Tokens ${tokensToday()}/${limits.tokens}. Spend ${spendTodayUsd().toFixed(2)}/${spendCapUsd().toFixed(2)}. Reads ${used.reads}/${runtimeConfig().dailyReadCap}. Searches ${used.searches}/${runtimeConfig().dailySearchCap}. Builds ${used.builds}/${runtimeConfig().dailyBuildCap}. Duplicates rejected today: ${duplicatesRejected()}.`,
   );
   console.log(usageSummaryLine());
   return { ok: true, tick, day: dayFromTick(tick), kinds, message };
@@ -215,6 +217,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
     [
       { title: "", body: answers.text },
       { title: "", body: waitingSection() },
+      { title: "", body: budgetBrief() },
       {
         title: "",
         body: [

@@ -144,7 +144,17 @@ function requestMarkup(requests: RequestRow[]): string {
   return sorted
     .map((request) => {
       const label =
-        request.status === "approved" ? "Approved" : request.status === "denied" ? "Denied" : request.status === "expired" ? "Expired" : "Waiting";
+        request.status === "approved"
+          ? "Approved"
+          : request.status === "denied"
+            ? "Denied"
+            : request.status === "expired"
+              ? "Expired"
+              : request.status === "owner_to_purchase"
+                ? "Owner to purchase"
+                : request.status === "purchased"
+                  ? "Bought"
+                  : "Waiting";
       const actions =
         request.status === "waiting"
           ? `<div class="row-actions">
@@ -768,7 +778,8 @@ export function createUI(
         diaryBody.scrollTop = diaryTop;
         diarySig = nextDiary;
       }
-      const nextMail = `${inboxCount(state)}:${state.requests.map((request) => `${request.id}:${request.status}`).join("|")}:${state.digests.map((item) => item.id + (item.readAt ?? "")).join("|")}`;
+      const budgetKey = `${state.budget.month}:${state.budget.approved}:${state.budget.spent}:${state.budget.remaining}`;
+      const nextMail = `${inboxCount(state)}:${budgetKey}:${state.requests.map((request) => `${request.id}:${request.status}:${request.replyNote}:${request.ownerNote}:${request.effect}:${request.flagged}`).join("|")}:${state.digests.map((item) => item.id + (item.readAt ?? "")).join("|")}`;
       if (nextMail !== mailSig) {
         const mailTop = mailboxBody.scrollTop;
         mailboxBody.innerHTML = inboxMarkup(state, state.connected);
@@ -1282,6 +1293,24 @@ export function createUI(
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (rollBackMechanic(target)) return;
+    const bought = target.closest("button[data-purchase-done]");
+    if (bought instanceof HTMLButtonElement && bought.dataset.purchaseDone) {
+      if (!send({ type: "complete_purchase", requestId: bought.dataset.purchaseDone })) showToast("Not connected.");
+      else bought.disabled = true;
+      return;
+    }
+    const reply = target.closest("button[data-reply]");
+    if (reply instanceof HTMLButtonElement && reply.dataset.reply) {
+      const requestId = reply.dataset.reply;
+      const note = (mailboxBody.querySelector<HTMLInputElement>(`[data-note-for="${CSS.escape(requestId)}"]`)?.value ?? "").trim().slice(0, 200);
+      if (!note) {
+        showToast("Write a note first.");
+        return;
+      }
+      if (!send({ type: "reply_request", requestId, note })) showToast("Not connected.");
+      else reply.disabled = true;
+      return;
+    }
     const button = target.closest("button[data-decision]");
     if (!(button instanceof HTMLButtonElement)) return;
     const requestId = button.dataset.id;
