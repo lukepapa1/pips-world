@@ -42,13 +42,31 @@
         margin: 0 0 8px;
         text-wrap: balance;
       }
-      p { margin: 0; color: var(--ink-soft); line-height: 1.45; }
+      p { margin: 0 0 16px; color: var(--ink-soft); line-height: 1.45; }
+      a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 8px 18px;
+        border-radius: 999px;
+        background: #2f6b4f;
+        color: #f7f4ee;
+        font-family: Nunito, "Avenir Next", sans-serif;
+        font-size: 16px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      @media (prefers-color-scheme: dark) {
+        a { background: #7dba98; color: #1a241c; }
+      }
     </style>
   </head>
   <body>
     <main>
       <h1>Pip's village is waking up</h1>
       <p>The path to the village is quiet. It will be here when the connection comes back.</p>
+      <a href="/">Try again</a>
     </main>
   </body>
 </html>

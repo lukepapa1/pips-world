@@ -73,14 +73,14 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
     })
     .join("");
   return `${head}
-    <section class="postcard-wall"><h3>Postcard wall</h3>${wall || `<p class="empty">No photos yet.</p>`}</section>
     <div class="creation-filters">
       <label>Type <select data-filter="type">${TYPES.map((value) => option(value, value || "All", filters.type)).join("")}</select></label>
       <label>Season <select data-filter="season">${seasons.map((value) => option(value, value || "All", filters.season)).join("")}</select></label>
       <label>Status <select data-filter="status">${STATUSES.map((value) => option(value, value || "Library", filters.status)).join("")}</select></label>
       <label class="switch"><input type="checkbox" data-filter="starred" ${filters.starred ? "checked" : ""}> Starred</label>
     </div>
-    <div class="creation-grid">${cards || `<div class="empty-state"><h3>Nothing in this filter.</h3><p>Try another type, season, or status.</p></div>`}</div>`;
+    <div class="creation-grid">${cards || `<div class="empty-state"><h3>Nothing in this filter.</h3><p>Try another type, season, or status.</p></div>`}</div>
+    <section class="postcard-wall"><h3>Postcard wall</h3>${wall || `<p class="empty">No photos yet.</p>`}</section>`;
 }
 
 function photoShot(item: NonNullable<ClientState["creations"]>["items"][number]): { url: string | null; pending: boolean } {

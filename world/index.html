@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#b7d4ea" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -31,15 +31,6 @@
     <div id="scene"></div>
     <div id="ui">
       <header id="hud">
-        <button type="button" id="hud-inbox" aria-label="Inbox">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 6l8 7 8-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <span id="hud-badge" class="tab-badge" hidden>0</span>
-        </button>
-        <div id="hud-copy">
-          <p id="village-clock" hidden></p>
-          <p id="season-chip"><span id="season-icon" aria-hidden="true"></span><span id="season-label">Season</span></p>
-          <p id="browsing" hidden></p>
-        </div>
         <button type="button" id="open-traits" aria-label="Pip's traits" aria-expanded="false" aria-controls="traits">
           <span class="portrait-ring">
             <svg class="portrait-face" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="9" fill="#f0c7a4"/><path d="M7.5 15.5c.4-6 4.2-9 8.5-9s8.1 3 8.5 9v1.5h-17z" fill="#d4653e"/><circle cx="13" cy="18.5" r="1.15" fill="#241c18"/><circle cx="19" cy="18.5" r="1.15" fill="#241c18"/></svg>
@@ -47,11 +38,19 @@
           </span>
           <span class="portrait-dot" hidden></span>
         </button>
+        <button type="button" id="status-pill">
+          <span id="presence"></span>
+          <span id="status-copy">
+            <span id="clock"><span id="clock-text">Pip is connecting…</span></span>
+            <span id="hud-copy">
+              <span id="season-chip"><span id="season-icon" aria-hidden="true"></span><span id="season-label">Season</span></span>
+              <span id="village-clock" hidden></span>
+              <span id="browsing" hidden></span>
+            </span>
+          </span>
+        </button>
+        <button type="button" id="pause" class="hud-pause" aria-pressed="false">Pause</button>
       </header>
-      <button type="button" id="status-pill">
-        <span id="presence"></span>
-        <span id="clock"><span id="clock-text">Pip is connecting…</span></span>
-      </button>
 
       <section id="banner" role="status" hidden>
         <strong>PAUSED</strong>

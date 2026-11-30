@@ -25,7 +25,6 @@ import {
   getState,
   markDigestReadLocal,
   markDiaryRead,
-  pendingRequestCount,
   unreadDiaryCount,
   unreadDigestCount,
   type ClientState,
@@ -351,8 +350,6 @@ export function createUI(
   const tabWorld = must<HTMLButtonElement>("tab-world");
   const statusPill = must<HTMLButtonElement>("status-pill");
   const openTraitsButton = must<HTMLButtonElement>("open-traits");
-  const hudInbox = must<HTMLButtonElement>("hud-inbox");
-  const hudBadge = must<HTMLElement>("hud-badge");
   const retry = must<HTMLButtonElement>("retry");
   const connectionError = must<HTMLElement>("connection-error");
   const statusBody = must<HTMLElement>("status-body");
@@ -635,11 +632,6 @@ export function createUI(
     showChatFace();
   }
 
-  function closePanels(): void {
-    alerts.close();
-    showTab("world");
-  }
-
   function sortedDigests(state: ClientState): DigestRow[] {
     return [...state.digests].sort((a, b) => b.day - a.day);
   }
@@ -697,6 +689,9 @@ export function createUI(
     const unread = sorted.find((entry) => !entry.readAt);
     const target = sorted.find((entry) => entry.day === day) ?? unread ?? sorted[0];
     if (!target) {
+      chat.hidden = true;
+      pipSheet.hidden = true;
+      traits.close();
       digest.hidden = false;
       refreshScrim();
       renderDigest(getState());
@@ -705,14 +700,10 @@ export function createUI(
     if (!digest.hidden && target.day !== selectedDay) markSelectedDigest();
     selectedDay = target.day;
     digest.hidden = false;
-    diary.hidden = true;
-    mailbox.hidden = true;
-    blueprints.hidden = true;
-    growth.hidden = true;
-    creations.hidden = true;
-    overview.hidden = true;
     chat.hidden = true;
-    alerts.close();
+    blueprints.hidden = true;
+    pipSheet.hidden = true;
+    traits.close();
     refreshScrim();
     showChatFace();
     revealed.add(target.id);
@@ -764,19 +755,18 @@ export function createUI(
       browsing.hidden = !state.browsing;
       browsing.textContent = state.browsing ? `browsing: ${state.browsing}` : "";
       const unread = unreadDiaryCount(state);
-      const pending = pendingRequestCount(state);
       const waiting = pendingBlueprintCount(state);
       const needing = inboxCount(state);
       setCount(diaryCount, unread);
       setCount(mailCount, needing);
-      setCount(hudBadge, needing);
       setCount(digestCount, unreadDigestCount(state));
       setCount(blueprintCount, waiting);
       blueprintsSub.textContent = waiting > 0 ? `${waiting} waiting for approval` : "Versions of each object";
       diarySub.textContent =
         unread > 0 ? `${unread} unread · newest first` : "Newest first, grouped by day";
       mailSub.textContent = needing > 0 ? `${needing} need you` : "Nothing needs you";
-      pause.textContent = state.paused ? "PAUSED" : "Emergency pause";
+      pause.textContent = state.paused ? "Paused" : "Pause";
+      pause.setAttribute("aria-label", state.paused ? "Pip is paused. Resume him." : "Emergency pause");
       pause.setAttribute("aria-pressed", String(state.paused));
       if (state.world?.season) document.body.dataset.season = state.world.season;
       pause.disabled = !state.connected;
@@ -928,19 +918,16 @@ export function createUI(
       pipSheetSub.textContent = clockText.textContent;
       chat.hidden = true;
       traits.close();
-      digest.hidden = true;
+      hideDigest();
+      blueprints.hidden = true;
       pipSheet.hidden = false;
       refreshScrim();
       pipSheet.querySelector<HTMLElement>(".close")?.focus();
     },
     openChat() {
-      diary.hidden = true;
-      mailbox.hidden = true;
+      pipSheet.hidden = true;
       blueprints.hidden = true;
-      growth.hidden = true;
-    creations.hidden = true;
-    overview.hidden = true;
-      alerts.close();
+      traits.close();
       hideDigest();
       chat.hidden = false;
       refreshScrim();
@@ -986,13 +973,9 @@ export function createUI(
       refreshScrim();
       return;
     }
-    diary.hidden = true;
-    mailbox.hidden = true;
     chat.hidden = true;
-    growth.hidden = true;
-    creations.hidden = true;
-    overview.hidden = true;
-    alerts.close();
+    pipSheet.hidden = true;
+    traits.close();
     hideDigest();
     blueprints.hidden = false;
     refreshScrim();
@@ -1092,28 +1075,45 @@ export function createUI(
     feedToggle.textContent = feedOpen ? "Hide" : "Show";
     feedToggle.setAttribute("aria-expanded", String(feedOpen));
   });
-  scrim.addEventListener("click", closePanels);
+  function overlaysOpen(): boolean {
+    return !chat.hidden || !digest.hidden || !blueprints.hidden || !pipSheet.hidden || !traitsPanel.hidden;
+  }
+
+  function dismissOverlays(): void {
+    chat.hidden = true;
+    if (!digest.hidden) hideDigest();
+    blueprints.hidden = true;
+    pipSheet.hidden = true;
+    traits.close();
+    refreshScrim();
+    showChatFace();
+  }
+
+  function dismissTop(): void {
+    if (overlaysOpen()) dismissOverlays();
+    else if (screen !== "world") showTab("world");
+  }
+
+  scrim.addEventListener("click", dismissTop);
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    if (
-      target.dataset.close === "diary" ||
-      target.dataset.close === "mailbox" ||
-      target.dataset.close === "chat" ||
-      target.dataset.close === "digest" ||
-      target.dataset.close === "alerts" ||
-      target.dataset.close === "blueprints" ||
-      target.dataset.close === "growth" ||
-      target.dataset.close === "creations" ||
-      target.dataset.close === "overview" ||
-      target.dataset.close === "pip" ||
-      target.dataset.close === "traits"
-    ) {
-      closePanels();
+    const name = target.dataset.close;
+    if (!name) return;
+    if (name === "diary" || name === "mailbox" || name === "creations" || name === "overview") {
+      showTab("world");
+      return;
     }
+    if (name === "chat") chat.hidden = true;
+    if (name === "digest") hideDigest();
+    if (name === "blueprints") blueprints.hidden = true;
+    if (name === "pip") pipSheet.hidden = true;
+    if (name === "traits" || name === "alerts" || name === "growth") traits.close();
+    refreshScrim();
+    showChatFace();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closePanels();
+    if (event.key === "Escape") dismissTop();
   });
   creationsBody.addEventListener(
     "error",
@@ -1250,11 +1250,13 @@ export function createUI(
   });
   tabWorld.addEventListener("click", () => showTab("world"));
   statusPill.addEventListener("click", () => ui.openPip());
-  hudInbox.addEventListener("click", () => ui.openMailbox());
   traitsPanel.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest("[data-traits-tab='system']")) loadStatus();
+    if (target.closest("[data-traits-tab='system']")) {
+      loadStatus();
+      alerts.open();
+    }
   });
   openTraitsButton.addEventListener("click", () => {
     chat.hidden = true;
@@ -1290,6 +1292,7 @@ export function createUI(
       openTraitsButton.setAttribute("aria-expanded", "true");
       refreshScrim();
       loadStatus();
+      alerts.open();
       return;
     }
     const approve = target.closest<HTMLButtonElement>("[data-approve]");

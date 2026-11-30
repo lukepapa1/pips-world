@@ -195,7 +195,7 @@ export function mountAlerts(showToast: (text: string) => void): {
   });
 
   return {
-    isOpen: () => !root.hidden,
+    isOpen: () => !root.hidden && root.parentElement?.id !== "alerts-mount",
     open() {
       root.hidden = false;
       load().catch(() => {

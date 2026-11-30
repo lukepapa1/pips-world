@@ -39,8 +39,10 @@ function systemMarkup(live: boolean): string {
         <p>A reading is stored every 15 minutes. The weights live in config, and nothing here can be edited.</p>
       </div>`;
   }
-  return `<button type="button" id="pause" class="emergency" aria-pressed="false">Emergency pause</button>
+  return `<p class="traits-meta">Pause sits on the world screen. Pace, studies, and alerts are here.</p>
     <div id="status-body"><p>Loading status…</p></div>
+    <div id="growth-mount"></div>
+    <div id="alerts-mount"></div>
     <button type="button" id="open-blueprints">Blueprint versions</button>
     <button type="button" id="open-digest">Open the latest digest <span id="digest-count" class="count" hidden>0</span></button>
     <button type="button" id="logout">Log out</button>`;

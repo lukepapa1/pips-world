@@ -138,7 +138,7 @@ export function loginPage(state: "form" | "bad" | "limited" | "off"): string {
           : "This world is private.";
   const form =
     state === "off"
-      ? `<p><a href="/">Back to the world</a></p>`
+      ? `<p><a class="enter" href="/">Back to the world</a></p>`
       : `<form method="post" action="/login">
           <label for="password">Password</label>
           <input id="password" name="password" type="password" autocomplete="current-password" required />
@@ -148,7 +148,10 @@ export function loginPage(state: "form" | "bad" | "limited" | "off"): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet" />
   <meta name="theme-color" content="#b7d4ea" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -166,8 +169,9 @@ export function loginPage(state: "form" | "bad" | "limited" | "off"): string {
     p { margin: 0 0 16px; color: var(--ink-soft); }
     label { display: block; font-family: Nunito, "Avenir Next", sans-serif; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
     input { width: 100%; box-sizing: border-box; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--paper-raised); color: var(--ink); font: inherit; }
-    button { margin-top: 16px; min-height: 44px; border: 0; border-radius: 999px; padding: 8px 18px; background: var(--moss); color: var(--moss-ink); font-family: Nunito, "Avenir Next", sans-serif; font-size: 16px; font-weight: 700; cursor: pointer; }
+    button, a.enter { margin-top: 16px; min-height: 44px; border: 0; border-radius: 999px; padding: 8px 18px; background: var(--moss); color: var(--moss-ink); font-family: Nunito, "Avenir Next", sans-serif; font-size: 16px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; }
     a { color: var(--navy); }
+    input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; }
   </style>
 </head>
 <body>
