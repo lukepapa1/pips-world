@@ -9,7 +9,15 @@ const moss = new THREE.MeshStandardMaterial({ color: "#2f6b4f", roughness: 0.9, 
 const clay = new THREE.MeshStandardMaterial({ color: "#8e3b28", roughness: 0.84, flatShading: true });
 const paper = new THREE.MeshStandardMaterial({ color: "#f6f0e4", roughness: 0.8, flatShading: true });
 const navy = new THREE.MeshStandardMaterial({ color: "#2c455c", roughness: 0.7, flatShading: true });
-const waterMat = new THREE.MeshStandardMaterial({ color: "#4f86a8", roughness: 0.35, metalness: 0.05, flatShading: true });
+const waterMat = new THREE.MeshStandardMaterial({
+  color: "#4f86a8",
+  roughness: 0.35,
+  metalness: 0.05,
+  flatShading: true,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -4,
+});
 const leaf = new THREE.MeshStandardMaterial({ color: "#2f6b4f", roughness: 0.9, flatShading: true });
 const pineMat = new THREE.MeshStandardMaterial({ color: "#1d3b32", roughness: 0.9, flatShading: true });
 const sand = new THREE.MeshStandardMaterial({ color: "#e4d2a8", roughness: 1, flatShading: true });

@@ -197,21 +197,51 @@ function addOpeningDress(
   const fixed = plan.fixed - plan.outward * (thickness / 2);
   const bar = 0.06;
   const depth = thickness * 0.7;
-  const put = (lenU: number, lenY: number, du: number, dy: number, material: THREE.Material, name = "") => {
-    const size: [number, number, number] = plan.along === "x" ? [lenU, lenY, depth] : [depth, lenY, lenU];
-    const [x, yy, z] = place(plan.along, u + du, y + dy, plan.along === "x" ? "z" : "x", fixed);
+  const put = (
+    lenU: number,
+    lenY: number,
+    du: number,
+    dy: number,
+    material: THREE.Material,
+    name = "",
+    depthOverride = depth,
+    fixedOverride = fixed,
+  ) => {
+    const size: [number, number, number] = plan.along === "x" ? [lenU, lenY, depthOverride] : [depthOverride, lenY, lenU];
+    const [x, yy, z] = place(plan.along, u + du, y + dy, plan.along === "x" ? "z" : "x", fixedOverride);
     return addBox(parent, size[0], size[1], size[2], material, x, yy, z, name);
   };
-  put(w + bar, bar, 0, h / 2 - bar / 2, trim);
-  if (hole.kind === "window") put(w + bar, bar, 0, -h / 2 + bar / 2, trim);
+  // Horizontal bars sit a little proud of the uprights so their faces are not coplanar.
+  const stick = 0.014;
+  const frontDepth = depth + stick;
+  const frontFixed = fixed + plan.outward * (stick / 2);
+  put(w + bar, bar, 0, h / 2 - bar / 2, trim, "", frontDepth, frontFixed);
+  if (hole.kind === "window") put(w + bar, bar, 0, -h / 2 + bar / 2, trim, "", frontDepth, frontFixed);
   put(bar, h, -w / 2 + bar / 2, 0, trim);
   put(bar, h, w / 2 - bar / 2, 0, trim);
   if (hole.kind === "window" && glass) {
     put(bar * 0.55, h - bar * 2, 0, 0, trim);
-    put(w - bar * 2, bar * 0.55, 0, 0, trim);
-    const pane = put(w - bar * 1.2, h - bar * 1.2, 0, 0, glass, "window");
-    pane.userData.glaze = true;
-    pane.userData.glow = true;
+    put(w - bar * 2, bar * 0.55, 0, 0, trim, "", frontDepth, frontFixed);
+    const paneDepth = 0.018;
+    const paneFixed = fixed - plan.outward * ((depth - paneDepth) / 2 + 0.01);
+    const gap = 0.012;
+    const muntinHalfU = (bar * 0.55) / 2 + gap;
+    const muntinHalfY = (bar * 0.55) / 2 + gap;
+    const paneW = w / 2 - bar - gap - muntinHalfU;
+    const paneH = h / 2 - bar - gap - muntinHalfY;
+    const cu = (w / 2 - bar - gap + muntinHalfU) / 2;
+    const cy = (h / 2 - bar - gap + muntinHalfY) / 2;
+    if (paneW > 0.04 && paneH > 0.04) {
+      for (const su of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const pane = put(paneW, paneH, su * cu, sy * cy, glass, "window", paneDepth, paneFixed);
+          pane.castShadow = false;
+          pane.receiveShadow = false;
+          pane.userData.glaze = true;
+          pane.userData.glow = true;
+        }
+      }
+    }
     const sillT = 0.07;
     const sillFixed = plan.fixed + plan.outward * 0.012;
     const sillSize: [number, number, number] = plan.along === "x" ? [w + 0.12, 0.045, sillT] : [sillT, 0.045, w + 0.12];
@@ -236,7 +266,8 @@ function addStyle(parent: THREE.Object3D, plan: WallPlan, measures: BuildingMeas
   const post = 0.1;
   const y = measures.wallHeight / 2;
   const h = measures.wallHeight;
-  const fixed = plan.fixed + plan.outward * 0.012;
+  // Clear of the outer wall face so battens and bands do not share it.
+  const fixed = plan.fixed + plan.outward * 0.024;
   const ends = [-plan.length / 2 + post / 2, plan.length / 2 - post / 2];
   if (style === "plaster" || style === "timber" || style === "board") {
     for (const u of ends) {
@@ -423,6 +454,33 @@ function addShedCheeks(parent: THREE.Object3D, side: "left" | "right", measures:
   parent.add(mesh);
 }
 
+function addSkylight(
+  roof: THREE.Object3D,
+  measures: BuildingMeasures,
+  style: BuildingBody["roof"]["style"],
+  glass: THREE.Material,
+): void {
+  const x = measures.width * 0.12;
+  const z = measures.depth * 0.05;
+  const y = roofTopY(measures, style, x, z);
+  const eps = 0.08;
+  const dx = roofTopY(measures, style, x + eps, z) - roofTopY(measures, style, x - eps, z);
+  const dz = roofTopY(measures, style, x, z + eps) - roofTopY(measures, style, x, z - eps);
+  const tangentX = new THREE.Vector3(eps * 2, dx, 0);
+  const tangentZ = new THREE.Vector3(0, dz, eps * 2);
+  const normal = new THREE.Vector3().crossVectors(tangentX, tangentZ).normalize();
+  if (normal.y < 0) normal.negate();
+  const half = style === "gable" ? 0.1 : style === "shed" ? 0.07 : 0;
+  const lift = half + 0.05;
+  const pane = addBox(roof, 0.42, 0.02, 0.3, glass, x, y, z, "window");
+  pane.position.set(x, y, z).addScaledVector(normal, lift);
+  pane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+  pane.castShadow = false;
+  pane.receiveShadow = false;
+  pane.userData.glaze = true;
+  pane.userData.glow = true;
+}
+
 function addFlatRoof(roof: THREE.Object3D, measures: BuildingMeasures, roofMat: THREE.Material): void {
   const { width, depth, wallHeight, overhang } = measures;
   addBox(roof, width + overhang * 2, 0.14, depth + overhang * 2, roofMat, 0, wallHeight + 0.02, 0, "roof-flat");
@@ -544,13 +602,7 @@ export function makeBuildingMesh(spec: BuildingBody, options: { cutaway?: boolea
     chimneyLocal = chimney.position.clone();
     chimneyLocal.y = top + 0.7;
   }
-  if (spec.skylight && spec.roof.style !== "flat") {
-    const x = measures.width * 0.06;
-    const z = measures.depth * 0.16;
-    const pane = addBox(roof, 0.34, 0.04, 0.26, glass, x, roofTopY(measures, spec.roof.style, x, z) + 0.015, z, "window");
-    pane.userData.glaze = true;
-    pane.userData.glow = true;
-  }
+  if (spec.skylight && spec.roof.style !== "flat") addSkylight(roof, measures, spec.roof.style, glass);
 
   addBox(group, measures.width + 0.12, 0.1, measures.depth + 0.12, mat("#6d5646"), 0, 0.04, 0, "foundation");
 
