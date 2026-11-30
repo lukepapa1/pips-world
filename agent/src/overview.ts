@@ -10,6 +10,7 @@ import {
 } from "./db.js";
 import { interestCards } from "./interests.js";
 import { ensureCurrentVersion, listMemoryVersions, materialiseIdentityHistory, readMemory } from "./memory.js";
+import { learningView } from "./learning.js";
 
 export type OverviewTab = "now" | "mind" | "making" | "blueprints" | "stats";
 
@@ -157,5 +158,6 @@ export function overviewPayload(revealPrivate: boolean) {
           }
         : null,
     },
+    learning: learningView(),
   };
 }

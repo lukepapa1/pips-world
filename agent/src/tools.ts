@@ -17,6 +17,19 @@ import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, trav
 import { explainToolError } from "./toolArgs.js";
 import { currentCheckIn } from "./traits.js";
 import { inspectMechanic, interactStation, listMechanics, proposeMechanic, testMechanic } from "./mechanics.js";
+import {
+  addLearningNote,
+  addSkill,
+  answerReview,
+  checkProgress,
+  practiceSkill,
+  predict,
+  recordOutcome,
+  setGoal,
+  teachSkill,
+  updateSkillEvidence,
+  writeCheck,
+} from "./learning.js";
 
 const TEXT_MAX = 4000;
 const FILE_MAX = 12_000;
@@ -480,6 +493,150 @@ export const PIP_TOOLS: ToolSpec[] = [
     required: ["station"],
   },
   {
+    name: "set_goal",
+    description: 'Open a learning goal you chose. Example: set_goal(title="Knots", why="I want a loop that holds.").',
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short name of the goal." },
+        why: { type: "string", description: "Why you want it, in a sentence." },
+      },
+      required: ["title", "why"],
+    },
+    required: ["title", "why"],
+  },
+  {
+    name: "add_skill",
+    description: 'Add a skill under a goal. prerequisites is a comma-separated list of skill names, or empty. Example: add_skill(name="Bowline", goal="Knots", prerequisites="").',
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Skill name." },
+        goal: { type: "string", description: "Goal title." },
+        prerequisites: { type: "string", description: "Comma-separated skill names, or empty." },
+      },
+      required: ["name", "goal"],
+    },
+    required: ["name", "goal"],
+  },
+  {
+    name: "update_skill_evidence",
+    description: 'Record evidence for a skill, such as something you built. A claim about your level is stored and does not change it. Example: update_skill_evidence(skill="Bowline", evidence="Finished a loop on the fence.").',
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Skill name." },
+        evidence: { type: "string", description: "What happened." },
+      },
+      required: ["skill", "evidence"],
+    },
+    required: ["skill", "evidence"],
+  },
+  {
+    name: "practice",
+    description: 'Save a practice task you designed, the rubric, and your attempt. A separate judge scores it from 0 to 5. Example: practice(skill="Bowline", task="Tie a loop", rubric="The loop holds and the tail is inside.", attempt="I made a loop and dressed it.").',
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Skill name." },
+        task: { type: "string", description: "The task you set." },
+        rubric: { type: "string", description: "How a good attempt looks." },
+        attempt: { type: "string", description: "What you did." },
+      },
+      required: ["skill", "task", "rubric", "attempt"],
+    },
+    required: ["skill", "task", "rubric", "attempt"],
+  },
+  {
+    name: "write_check",
+    description: 'Write a question and answer for a skill. The first review is due the next day. Example: write_check(skill="Bowline", question="Where does the tail go?", answer="Inside the loop.").',
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Skill name." },
+        question: { type: "string", description: "Question to answer from memory." },
+        answer: { type: "string", description: "The answer you want to remember." },
+      },
+      required: ["skill", "question", "answer"],
+    },
+    required: ["skill", "question", "answer"],
+  },
+  {
+    name: "answer_review",
+    description: 'Answer a review that is due. id is in the tick context. Example: answer_review(id="ab12cd34", response="Inside the loop.").',
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Review id." },
+        response: { type: "string", description: "Your answer from memory." },
+      },
+      required: ["id", "response"],
+    },
+    required: ["id", "response"],
+  },
+  {
+    name: "predict",
+    description: 'Write a prediction and a confidence from 1 to 5 before you try something. Example: predict(prediction="The loop holds a bucket.", confidence=4, skill="Bowline").',
+    parameters: {
+      type: "object",
+      properties: {
+        prediction: { type: "string", description: "What you expect." },
+        confidence: { type: "number", description: "1 to 5." },
+        skill: { type: "string", description: "Skill name, if it belongs to one." },
+      },
+      required: ["prediction", "confidence"],
+    },
+    required: ["prediction", "confidence"],
+  },
+  {
+    name: "record_outcome",
+    description: 'Record what happened after a prediction. happened is yes or no. Example: record_outcome(id="ab12cd34", happened="no", note="The tail slipped.").',
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Prediction id." },
+        happened: { type: "string", description: "yes or no." },
+        note: { type: "string", description: "What you saw." },
+      },
+      required: ["id", "happened"],
+    },
+    required: ["id", "happened"],
+  },
+  {
+    name: "add_learning_note",
+    description: 'Save a note with confidence from 1 to 5, sources, and links such as "supports Bowline; contradicts slip knot". Example: add_learning_note(body="The tail stays inside.", confidence=3, sources="the fence", links="supports Bowline").',
+    parameters: {
+      type: "object",
+      properties: {
+        body: { type: "string", description: "The note." },
+        confidence: { type: "number", description: "1 to 5." },
+        sources: { type: "string", description: "Where it came from." },
+        links: { type: "string", description: "supports, contradicts, or example of, then a name. Separate with semicolons." },
+      },
+      required: ["body", "confidence"],
+    },
+    required: ["body", "confidence"],
+  },
+  {
+    name: "teach",
+    description: 'Explain a skill for a beginner once it is past novice. A judge scores clarity and correctness. Example: teach(skill="Bowline", explanation="Make a loop, and tuck the tail inside.").',
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Skill name." },
+        explanation: { type: "string", description: "The explanation." },
+      },
+      required: ["skill", "explanation"],
+    },
+    required: ["skill", "explanation"],
+  },
+  {
+    name: "check_progress",
+    description: "Read the measurements of your learning. They are a record, not a target. Example: check_progress().",
+    parameters: { type: "object", properties: {} },
+    required: [],
+  },
+  {
     name: "request",
     description:
       "Ask the owner for something you cannot do yourself. Say what you need. A similar request already waiting is returned with its age. Optional blocks is work that depends on the answer. Optional while_waiting is what you will do meanwhile. Example: request(title=\"A public page\", detail=\"I would like this note to be public.\").",
@@ -781,6 +938,28 @@ export async function executeTool(
       return inspectMechanic(args);
     case "interact":
       return withExample("interact", args, interactStation(args, tick));
+    case "set_goal":
+      return withExample("set_goal", args, setGoal(args, tick));
+    case "add_skill":
+      return withExample("add_skill", args, addSkill(args, tick));
+    case "update_skill_evidence":
+      return withExample("update_skill_evidence", args, updateSkillEvidence(args, tick));
+    case "practice":
+      return withExample("practice", args, await practiceSkill(args, tick));
+    case "write_check":
+      return withExample("write_check", args, writeCheck(args, tick));
+    case "answer_review":
+      return withExample("answer_review", args, await answerReview(args, tick));
+    case "predict":
+      return withExample("predict", args, predict(args, tick));
+    case "record_outcome":
+      return withExample("record_outcome", args, recordOutcome(args, tick));
+    case "add_learning_note":
+      return withExample("add_learning_note", args, addLearningNote(args, tick));
+    case "teach":
+      return withExample("teach", args, await teachSkill(args, tick));
+    case "check_progress":
+      return checkProgress();
     case "request":
       return propose("Request", args, tick);
     case "my_requests":

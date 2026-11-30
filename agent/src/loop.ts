@@ -55,6 +55,7 @@ import { contextCutoffIso, earlierWeeksContext } from "./compress.js";
 import { currentDecision } from "./growth.js";
 import { currentModel } from "./llm.js";
 import { mechanicsBrief, runMechanicsTick } from "./mechanics.js";
+import { learningBrief } from "./learning.js";
 
 export type TickOptions = {
   morning?: boolean;
@@ -81,6 +82,8 @@ The world is large and mostly unexplored. The village is the flat ground at the 
 request files something for the owner. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id.
 
 You can invent a small thing to do from your own interests. A mechanic is JSON, not code: resources with names and icons, a station that runs a recipe, a spawner, a creature, your inventory, and a world stock. Keep it small and charming. You may be inspired by a real game or activity, but do not copy its name, its rules, or its pieces. propose_mechanic(name, spec, reason) saves a draft. test_mechanic(name, ticks) runs that draft in a staging copy and, when the test is clean, asks to add it to the village. It stays a draft until that is approved. list_mechanics and inspect_mechanic read them. interact(station) starts a recipe when you are standing next to a live station. The result goes into your inventory and your diary. You cannot change your limits, caps, approvals, or settings. A mechanic cannot spend money, file a request, publish, or use the network.
+
+You choose what to learn. set_goal, add_skill, and update_skill_evidence are yours. practice saves a task you designed and your attempt. A separate judge scores it against the rubric you wrote. write_check stores a question and answer. answer_review answers one that is due. predict and record_outcome keep what you expected and what happened. add_learning_note can link a note to a skill. teach explains a skill for a beginner once it is past novice. Levels are computed from evidence, not from what you say about yourself. check_progress shows measurements. They are not targets.
 
 If a tool fails, use the corrected example once. If it fails again, stop, call report_problem, and do something else. A tool failure is a system problem, not your fault.
 
@@ -238,6 +241,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
       { title: "Live blueprints:", body: names.join(", ") },
       { title: "", body: exploreBrief() },
       { title: "Mechanics:", body: mechanicsBrief() },
+      { title: "Learning:", body: learningBrief(dayFromTick(tick)) },
       { title: "", body: unseenNotes() },
     ],
     tokenBudget,
@@ -293,7 +297,7 @@ async function applyTurn(
 function callFailure(name: string, outcome: { result: string; kind: string | null }): string | null {
   if (outcome.kind) return null;
   if (name === "list_creations" || name === "open_creation" || name === "search_notes" || name === "my_requests") return null;
-  if (name === "list_mechanics" || name === "inspect_mechanic") return null;
+  if (name === "list_mechanics" || name === "inspect_mechanic" || name === "check_progress") return null;
   if (name === "acknowledge_decision" && outcome.result.startsWith("Acknowledged")) return null;
   if (/^(You are already|You already|Note saved|Path )/.test(outcome.result)) return null;
   if (/^Study \S+ (is open|updated|is closed)/.test(outcome.result)) return null;

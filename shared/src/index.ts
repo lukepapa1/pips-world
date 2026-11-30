@@ -98,6 +98,8 @@ export type {
   ProposedBlueprint,
   Weather,
 } from "./mechanic.js";
+export { REVIEW_INTERVALS, closeToNext, measureSkill } from "./learning.js";
+export type { SkillLevel, SkillMeasure, SkillMeasureInput } from "./learning.js";
 export {
   CREATURE_BEHAVIOURS,
   ICON_TINT,

@@ -26,6 +26,7 @@ export type RuntimeConfig = {
   pendingRequestCap: number;
   dailyRequestCap: number;
   workshopEnabled: boolean;
+  judgeCallsPerDay: number;
 };
 
 const CLOCK_MINUTES = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60];
@@ -103,6 +104,7 @@ export function loadRuntimeConfig(): RuntimeConfig {
     pendingRequestCap: intEnv("PENDING_REQUEST_CAP", 5, 1, 50),
     dailyRequestCap: intEnv("DAILY_REQUEST_CAP", 2, 0, 50),
     workshopEnabled: flag("WORKSHOP_ENABLED", true),
+    judgeCallsPerDay: intEnv("JUDGE_CALLS_PER_DAY", 8, 0, 100),
   };
   return frozen;
 }

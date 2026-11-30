@@ -11,6 +11,16 @@ const EXAMPLES: Record<string, string> = {
     'propose_mechanic(name="spring_seeds", spec_json="{\\"resources\\":[{\\"id\\":\\"seed\\",\\"name\\":\\"Seed\\",\\"icon\\":\\"seed\\"}],\\"stations\\":[],\\"spawners\\":[{\\"id\\":\\"spring_seeds\\",\\"name\\":\\"Spring seeds\\",\\"resource\\":\\"seed\\",\\"every\\":2,\\"amount\\":1,\\"cap\\":4,\\"season\\":\\"spring\\",\\"location\\":{\\"x\\":1,\\"z\\":1}}],\\"creatures\\":[],\\"inventory\\":{\\"slots\\":4},\\"stock\\":{\\"capacity\\":8}}", reason="Seeds in spring.")',
   interact: 'interact(station="bed", recipe="sow_lettuce")',
   test_mechanic: 'test_mechanic(name="spring_seeds", ticks=6)',
+  set_goal: 'set_goal(title="Knots", why="I want a loop that holds.")',
+  add_skill: 'add_skill(name="Bowline", goal="Knots", prerequisites="")',
+  update_skill_evidence: 'update_skill_evidence(skill="Bowline", evidence="Finished a loop on the fence.")',
+  practice: 'practice(skill="Bowline", task="Tie a loop", rubric="The loop holds and the tail is inside.", attempt="I made a loop and dressed it.")',
+  write_check: 'write_check(skill="Bowline", question="Where does the tail go?", answer="Inside the loop.")',
+  answer_review: 'answer_review(id="ab12cd34", response="Inside the loop.")',
+  predict: 'predict(prediction="The loop holds a bucket.", confidence=4, skill="Bowline")',
+  record_outcome: 'record_outcome(id="ab12cd34", happened="no", note="The tail slipped.")',
+  add_learning_note: 'add_learning_note(body="The tail stays inside.", confidence=3, sources="the fence", links="supports Bowline")',
+  teach: 'teach(skill="Bowline", explanation="Make a loop, and tuck the tail inside.")',
 };
 
 const NAMED_COLOURS: Record<string, string> = {

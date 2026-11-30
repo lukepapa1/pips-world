@@ -15,6 +15,8 @@ import { settleForSleep } from "./explore.js";
 import { runAgentTick, tickInProgress } from "./loop.js";
 import { currentTick } from "./tickState.js";
 import { runEveningReflection, runWeeklyReflection } from "./reflect.js";
+import { consolidateLearning } from "./learning.js";
+import { dayFromTick } from "@pips/shared";
 
 let tasks: Array<{ stop: () => void | Promise<void>; destroy?: () => void | Promise<void> }> = [];
 let tickTask: { stop: () => void | Promise<void>; destroy?: () => void | Promise<void> } | null = null;
@@ -120,6 +122,12 @@ export function startScheduler(): void {
       const message = error instanceof Error ? error.message : "Evening reflection failed.";
       console.error(redactSecrets(`Evening reflection failed: ${message}`));
     });
+    consolidateLearning(dayFromTick(currentTick()))
+      .then((line) => console.log(`Learning consolidation: ${line}`))
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Learning consolidation failed.";
+        console.error(redactSecrets(`Learning consolidation failed: ${message}`));
+      });
   });
   track(weeklyCron(config.digestHour), "pip-week", () => {
     if (!running) return;

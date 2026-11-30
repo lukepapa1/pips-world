@@ -111,6 +111,11 @@ export function reflectModel(): string {
   return named || tickModel();
 }
 
+export function judgeModel(): string {
+  const named = process.env.LLM_MODEL_JUDGE?.trim();
+  return named || reflectModel();
+}
+
 function providerOf(name: ProviderName, modelOverride?: string): Provider | null {
   if (name === "backup") {
     const baseURL = process.env.LLM_BACKUP_BASE_URL?.trim();

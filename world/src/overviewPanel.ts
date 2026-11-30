@@ -4,7 +4,17 @@ import { eventText } from "./describe";
 import { makeBlueprintMesh } from "./render/blueprintMesh";
 import type { ClientState } from "./state";
 
-export type OverviewTab = "now" | "mind" | "making" | "blueprints" | "stats" | "places";
+export type OverviewTab = "now" | "mind" | "learning" | "making" | "blueprints" | "stats" | "places";
+
+export type LearningView = {
+  goals: { title: string; why: string; skills: { name: string; level: string; needs: string[] }[] }[];
+  curves: { name: string; points: { day: number; level: string }[] }[];
+  streak: number;
+  calibration: { confidence: number; total: number; right: number }[];
+  errors: { lesson: string; count: number }[];
+  handbook: { skill: string; explanation: string; score: number }[];
+  insights: string[];
+};
 
 export type OverviewData = {
   now: { season: string; time: string; zoneName: string; date: string; period: string };
@@ -51,6 +61,7 @@ export type OverviewData = {
       spendUsd: number;
     } | null;
   };
+  learning?: LearningView;
 };
 
 type MemoryVersionView = {
@@ -71,6 +82,7 @@ export type OverviewUi = {
 const TABS: { id: OverviewTab; label: string }[] = [
   { id: "now", label: "Now" },
   { id: "mind", label: "Mind" },
+  { id: "learning", label: "Learning" },
   { id: "making", label: "Making" },
   { id: "blueprints", label: "Blueprints" },
   { id: "stats", label: "Stats" },
@@ -445,14 +457,64 @@ function placesTab(state: ClientState): string {
   </section>`;
 }
 
+function learningTab(data: OverviewData | null): string {
+  const learning = data?.learning;
+  if (!learning || learning.goals.length === 0) return `<p class="empty">No learning recorded yet.</p>`;
+  const tree = learning.goals
+    .map((goal) => {
+      const skills = goal.skills
+        .map((skill) => {
+          const needs = skill.needs.length > 0 ? ` <span class="muted">after ${esc(skill.needs.join(", "))}</span>` : "";
+          return `<li>${esc(skill.name)} <span class="learn-level">${esc(skill.level)}</span>${needs}</li>`;
+        })
+        .join("");
+      return `<section><h3>${esc(goal.title)}</h3><p>${esc(goal.why)}</p>${skills ? `<ul>${skills}</ul>` : `<p class="empty">No skills yet.</p>`}</section>`;
+    })
+    .join("");
+  const curves = learning.curves
+    .map((curve) => {
+      const points = curve.points.map((point) => `<span>day ${point.day} ${esc(point.level)}</span>`).join("");
+      return `<div><strong>${esc(curve.name)}</strong><div class="learn-curve">${points || `<span>no points yet</span>`}</div></div>`;
+    })
+    .join("");
+  const calibration = learning.calibration
+    .map((row) => {
+      const width = row.total === 0 ? 0 : Math.round((row.right / row.total) * 100);
+      return `<div><span>Confidence ${row.confidence}</span><div class="learn-bar"><span style="width:${width}%"></span></div><span class="muted">${row.right} of ${row.total}</span></div>`;
+    })
+    .join("");
+  const errors = learning.errors.map((row) => `<li>${esc(row.lesson)} <span class="muted">${row.count}</span></li>`).join("");
+  const handbook = learning.handbook
+    .map((page) => `<li><strong>${esc(page.skill)}</strong> ${page.score}/5. ${esc(page.explanation)}</li>`)
+    .join("");
+  const insights = learning.insights.map((line) => `<li>${esc(line)}</li>`).join("");
+  return `<section>
+    <h3>Skill tree</h3>
+    ${tree}
+    <h3>Level over time</h3>
+    ${curves}
+    <h3>Review streak</h3>
+    <p>${learning.streak} day${learning.streak === 1 ? "" : "s"}.</p>
+    <h3>Calibration</h3>
+    ${calibration}
+    <h3>Error themes</h3>
+    ${errors ? `<ul>${errors}</ul>` : `<p class="empty">No misses logged.</p>`}
+    <h3>Handbook</h3>
+    ${handbook ? `<ul>${handbook}</ul>` : `<p class="empty">No explanations kept yet.</p>`}
+    ${insights ? `<h3>Insights</h3><ul>${insights}</ul>` : ""}
+  </section>`;
+}
+
 export function overviewMarkup(state: ClientState, data: OverviewData | null, ui: OverviewUi, error: string): string {
   const body =
     ui.tab === "now"
       ? nowTab(state, data)
       : ui.tab === "mind"
         ? mindTab(data, error, ui)
-        : ui.tab === "making"
-          ? makingTab(state, data, ui)
+        : ui.tab === "learning"
+          ? learningTab(data)
+          : ui.tab === "making"
+            ? makingTab(state, data, ui)
           : ui.tab === "blueprints"
             ? blueprintTab(state, data, ui)
             : ui.tab === "places"
