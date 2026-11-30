@@ -17,6 +17,7 @@ import {
   noteTopicsSince,
   notesMatchingTopics,
   recentNotes,
+  recentRecall,
   saveStudy,
   searchNoteRows,
   setSetting,
@@ -259,8 +260,9 @@ export function continueStudy(id: unknown, notes: unknown): ToolOutcome {
   const text = clean(notes, 2000);
   if (!text) return { result: "notes are empty.", kind: null };
   const stamp = new Date().toISOString();
+  const counted = notedThisSlot(row.notes);
   row.notes = row.notes ? `${row.notes}\n${stamp} ${text}` : `${stamp} ${text}`;
-  row.ticksDone += 1;
+  if (!counted) row.ticksDone += 1;
   row.updatedAt = stamp;
   saveStudy(row);
   publishGrowth();
@@ -269,6 +271,20 @@ export function continueStudy(id: unknown, notes: unknown): ToolOutcome {
     result: `Study ${row.id} updated. ${row.ticksDone} ticks noted, ${left} of the plan still unused. End it when you are finished.`,
     kind: null,
   };
+}
+
+export function keepStudyReading(hint: string, excerpt: string): string {
+  const plain = plainReading(excerpt);
+  if (plain.length < 40) return "";
+  const clue = `${hint}\n${plain.slice(0, 400)}`;
+  const lines: string[] = [];
+  for (const study of listStudies()) {
+    if (study.status !== "active" || isParked(study.topic)) continue;
+    if (!studyMatches(study.topic, clue)) continue;
+    const kept = fileReading(study, plain);
+    if (kept) lines.push(kept);
+  }
+  return lines.join(" ");
 }
 
 export function endStudy(id: unknown, summary: unknown): ToolOutcome {
@@ -285,12 +301,87 @@ export function endStudy(id: unknown, summary: unknown): ToolOutcome {
   return { result: `Study ${row.id} is closed.`, kind: null };
 }
 
+function plainReading(excerpt: string): string {
+  return excerpt
+    .replace(/<\/?\s*web_content\s*>/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function wordsOf(text: string): string[] {
+  return [...new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 5))];
+}
+
+function studyMatches(topic: string, clue: string): boolean {
+  const words = wordsOf(topic);
+  if (words.length === 0) return false;
+  const hay = clue.toLowerCase();
+  const hits = words.filter((word) => {
+    const stem = word.endsWith("s") ? word.slice(0, -1) : word;
+    return hay.includes(word) || (stem.length >= 4 && hay.includes(stem));
+  });
+  return hits.length >= (words.length === 1 ? 1 : 2);
+}
+
+function namesStudy(topic: string, label: string): boolean {
+  return studyMatches(topic, label) || studyMatches(label, topic);
+}
+
+function notedThisSlot(notes: string, now = Date.now()): boolean {
+  const interval = Math.max(1, tickInterval()) * 60 * 1000;
+  const bucket = Math.floor(now / interval);
+  const stamps = notes.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g) ?? [];
+  return stamps.some((stamp) => {
+    const then = Date.parse(stamp);
+    return Number.isFinite(then) && Math.floor(then / interval) === bucket;
+  });
+}
+
+function alreadyFiled(notes: string, excerpt: string): boolean {
+  if (!notes) return false;
+  if (notes.includes(excerpt) || nearDuplicate(notes, excerpt)) return true;
+  return notes.split("\n").some((line) => nearDuplicate(plainReading(line), excerpt));
+}
+
+function fileReading(study: StudyRow, excerpt: string): string | null {
+  const body = clip(excerpt, 500);
+  if (body.length < 40 || alreadyFiled(study.notes, body)) return null;
+  const stamp = new Date().toISOString();
+  const counted = notedThisSlot(study.notes);
+  const line = `Reading ${stamp}: <web_content>${body}</web_content>`;
+  study.notes = study.notes ? `${study.notes}\n${line}` : line;
+  if (!counted) study.ticksDone += 1;
+  study.updatedAt = stamp;
+  saveStudy(study);
+  publishGrowth();
+  const left = Math.max(0, study.plannedTicks - study.ticksDone);
+  return `Kept on study ${study.id} (${study.topic}). ${study.ticksDone} ticks noted, ${left} of the plan still unused.`;
+}
+
+function catchUpStudyReadings(): void {
+  const studies = listStudies().filter((study) => study.status === "active" && !study.notes.trim() && !isParked(study.topic));
+  if (studies.length === 0) return;
+  const rows = recentRecall(16);
+  for (const study of studies) {
+    const hit = rows.find((row) => studyMatches(study.topic, `${row.key}\n${row.summary}`));
+    if (!hit) continue;
+    fileReading(study, plainReading(hit.summary));
+  }
+}
+
 function findActive(id: unknown): StudyRow | string {
   if (typeof id !== "string" || !id.trim()) return "Pass the study id.";
-  const row = listStudies().find((study) => study.id === id.trim());
-  if (!row) return "No study with that id.";
-  if (row.status !== "active") return "That study is already closed.";
-  return row;
+  const needle = id.trim();
+  const rows = listStudies();
+  const exact = rows.find((study) => study.id === needle);
+  if (exact) return exact.status === "active" ? exact : "That study is already closed.";
+  const hits = rows.filter((study) => study.status === "active" && namesStudy(study.topic, needle));
+  if (hits.length === 1) return hits[0]!;
+  if (hits.length > 1) {
+    const listed = hits.map((study) => `${study.id} ${study.topic}`).join("; ");
+    return `More than one open study matches. Pass an id: ${listed}.`;
+  }
+  return "No study with that id.";
 }
 
 export function saveNote(topic: unknown, text: unknown, sources: unknown): ToolOutcome {
@@ -325,8 +416,16 @@ export function searchNotes(topic: unknown): ToolOutcome {
   const name = clean(topic, 80);
   if (!name) return { result: "Say which topic to search.", kind: null };
   const rows = searchNoteRows(name);
-  if (rows.length === 0) return { result: `No notes match ${name}.`, kind: null };
-  const lines = rows.map((row) => `- ${row.topic}: ${clip(row.body, 400)}${row.sources ? ` Sources: ${row.sources}` : ""}`);
+  const studies = listStudies().filter(
+    (study) => namesStudy(study.topic, name) || (study.notes.length > 0 && studyMatches(name, study.notes)),
+  );
+  if (rows.length === 0 && studies.length === 0) return { result: `No notes match ${name}.`, kind: null };
+  const lines: string[] = [];
+  for (const study of studies) {
+    const learned = study.notes ? clip(study.notes, 400) : "Nothing written on this study yet.";
+    lines.push(`- Study ${study.id} (${study.status}): ${study.topic}. ${learned} ${study.ticksDone} of ${study.plannedTicks} ticks noted.`);
+  }
+  for (const row of rows) lines.push(`- ${row.topic}: ${clip(row.body, 400)}${row.sources ? ` Sources: ${row.sources}` : ""}`);
   return { result: lines.join("\n"), kind: null };
 }
 
@@ -350,6 +449,7 @@ function clean(value: unknown, max: number): string {
 }
 
 export function growthContext(morning: boolean): string {
+  catchUpStudyReadings();
   const studies = listStudies().filter((study) => study.status === "active");
   const lines: string[] = [];
   const decision = currentDecision();
@@ -367,7 +467,7 @@ export function growthContext(morning: boolean): string {
     for (const study of studies.filter((row) => !isParked(row.topic))) {
       const learned = study.notes ? clip(study.notes, 800) : "Nothing written down yet.";
       lines.push(
-        `- ${study.id}: ${study.topic}. Why: ${study.why}. Learned so far: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}.`,
+        `- ${study.id}: ${study.topic}. Why: ${study.why}. On the study: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}. continue_study adds what you make of it.`,
       );
     }
     const related = notesMatchingTopics(studies.map((study) => study.topic)).slice(0, 3);

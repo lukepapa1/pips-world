@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { overviewMarkup, type OverviewData, type OverviewUi } from "./overviewPanel";
+import { isOverviewTab, overviewMarkup, type OverviewData, type OverviewUi } from "./overviewPanel";
 import type { ClientState } from "./state";
 
 test("the learning tab shows the tree, curve, streak, calibration, errors, and handbook", () => {
@@ -32,4 +32,21 @@ test("the learning tab shows the tree, curve, streak, calibration, errors, and h
   assert.match(html, /The tail was left outside/);
   assert.match(html, /Leave the tail inside/);
   assert.match(html, /A bowline holds/);
+});
+
+test("the learning tab is a real overview tab and shows an open study", () => {
+  assert.equal(isOverviewTab("learning"), true);
+  assert.equal(isOverviewTab("now"), true);
+  assert.equal(isOverviewTab("missing"), false);
+  const ui: OverviewUi = { tab: "learning", page: 0, blueprint: "", detail: "" };
+  const html = overviewMarkup(
+    { growth: { plans: [{ id: "sun", topic: "Southern sundials", why: "The hour lines.", plannedTicks: 4, ticksDone: 0, notes: "" }] } } as ClientState,
+    { learning: { goals: [], curves: [], streak: 0, calibration: [], errors: [], handbook: [], insights: [] } } as unknown as OverviewData,
+    ui,
+    "",
+  );
+  assert.match(html, /aria-selected="true"/);
+  assert.match(html, /Southern sundials/);
+  assert.match(html, /0 of 4 ticks noted/);
+  assert.match(html, /No skills recorded yet/);
 });

@@ -15,7 +15,7 @@ import { queueThumbnails } from "./creationThumbs";
 import { bindInboxSwipe, inboxCount, inboxMarkup } from "./inboxPanel";
 import { postcardHtml } from "./postcard";
 import { connect } from "./socket";
-import type { OverviewData, OverviewTab, OverviewUi } from "./overviewPanel";
+import { isOverviewTab, type OverviewData, type OverviewUi } from "./overviewPanel";
 import { eventClass, eventLabel, eventText } from "./describe";
 import { mountAlerts } from "./alerts";
 import { bindTraits, mountTraits, traitsShell } from "./traitsPanel";
@@ -1007,8 +1007,8 @@ export function createUI(
       else showToast(`Restoring ${file} version ${version}.`);
       return;
     }
-    if (control.dataset.overviewTab === "now" || control.dataset.overviewTab === "mind" || control.dataset.overviewTab === "making" || control.dataset.overviewTab === "blueprints" || control.dataset.overviewTab === "stats" || control.dataset.overviewTab === "places") {
-      overviewUi.tab = control.dataset.overviewTab as OverviewTab;
+    if (isOverviewTab(control.dataset.overviewTab)) {
+      overviewUi.tab = control.dataset.overviewTab;
       overviewUi.page = 0;
       overviewUi.blueprint = "";
       overviewUi.detail = "";

@@ -121,7 +121,57 @@ test("studies, notes, and the page-read cap", async () => {
     const second = growth.growthContext(false);
     assert.equal(second.includes("quiet for 7 days"), false);
     assert.match(growth.searchNotes("boat").result, /paper boat/);
+    assert.match(growth.searchNotes("boat").result, /Study/);
     assert.equal((await import("./usage.js")).readCap(), 200);
+  } finally {
+    db.closeDatabase();
+    fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.DATA_DIR;
+  }
+});
+
+test("a matching reading stays on the open study and a repeat does not add another tick", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-study-"));
+  process.env.DATA_DIR = dir;
+  const db = await import("./db.js");
+  const growth = await import("./growth.js");
+  db.openDatabase();
+  try {
+    const opened = growth.startStudy("southern hemisphere horizontal sundials", "I want the hour lines.", 4);
+    assert.match(opened.result, /is open/);
+    const unrelated = growth.keepStudyReading(
+      "paper boats",
+      "A paper boat floats when the base is wide enough to sit on the pond.",
+    );
+    assert.equal(unrelated, "");
+    const reading =
+      "The gnomon of a horizontal sundial in the southern hemisphere points south, and the hour lines run counterclockwise.";
+    const kept = growth.keepStudyReading("horizontal sundial formula southern hemisphere", reading);
+    assert.match(kept, /Kept on study/);
+    assert.match(kept, /1 ticks noted/);
+    const again = growth.keepStudyReading("horizontal sundial southern hemisphere", reading);
+    assert.equal(again, "");
+    const row = db.listStudies().find((study) => study.topic.startsWith("southern"));
+    assert.ok(row);
+    assert.equal(row.ticksDone, 1);
+    assert.match(row.notes, /counterclockwise/);
+    const found = growth.searchNotes("sundials");
+    assert.match(found.result, /Study/);
+    assert.match(found.result, /counterclockwise/);
+    const byTopic = growth.continueStudy("sundials", "The gnomon angle is the latitude.");
+    assert.match(byTopic.result, /1 ticks noted/);
+    assert.match(db.listStudies().find((study) => study.id === row.id)?.notes ?? "", /latitude/);
+
+    assert.match(growth.endStudy(row.id, "Enough for today.").result, /closed/);
+    db.rememberRecall(
+      "page",
+      "https://example.com/bowline",
+      "A bowline knot holds when the tail stays inside the loop of the rope.",
+    );
+    assert.match(growth.startStudy("bowline knot", "I want a loop that holds.", 2).result, /is open/);
+    const brief = growth.growthContext(false);
+    assert.match(brief, /tail stays inside/);
+    assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.ticksDone, 1);
   } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });

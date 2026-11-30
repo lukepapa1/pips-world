@@ -11,7 +11,7 @@ import { noteRead, noteSearch, noteTool, readCap, readsLeft, searchCap, searches
 import { domainOf, formatSearch, openableUrl, readPage, viewImage, webContent, webSearch } from "./web.js";
 import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
-import { continueStudy, endStudy, saveNote, searchNotes, startStudy } from "./growth.js";
+import { continueStudy, endStudy, keepStudyReading, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { createProject } from "./publish.js";
 import { inspectPoi, isAway, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
@@ -248,7 +248,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   },
   {
     name: "continue_study",
-    description: "Add what you learned to an open study. Pass its id and your notes. Example: continue_study(id=\"study-id\", notes=\"A wide base stays up.\").",
+    description: "Add what you make of an open study. Pass its id, or the topic if you do not have the id, and your notes. Example: continue_study(id=\"study-id\", notes=\"A wide base stays up.\").",
     parameters: {
       type: "object",
       properties: {
@@ -1036,6 +1036,11 @@ export async function executeTool(
   }
 }
 
+function withStudyReading(hint: string, result: string): string {
+  const kept = keepStudyReading(hint, result);
+  return kept ? `${result}\n\n${kept}` : result;
+}
+
 function beginWeb(flags: ToolFlags): string | null {
   if (flags.webCalls >= webCallsPerTick()) return "The web call limit for this tick is used up.";
   flags.webCalls += 1;
@@ -1063,7 +1068,8 @@ async function runSearch(
   const cachedSearch = recallWithin("search", queryKey(query), 24 * 60 * 60 * 1000);
   if (cachedSearch !== null) {
     noteDuplicate();
-    return { result: `You already searched for this in the last day.\n${cachedSearch}`, kind: null };
+    const cached = `You already searched for this in the last day.\n${cachedSearch}`;
+    return { result: withStudyReading(query, cached), kind: null };
   }
   const blocked = beginWeb(flags);
   if (blocked) return { result: blocked, kind: null };
@@ -1077,7 +1083,7 @@ async function runSearch(
     logBrowse("web_search", url, query, tick);
     const formatted = formatSearch(query, hits);
     rememberRecall("search", queryKey(query), formatted);
-    return { result: formatted, kind: "browse" };
+    return { result: withStudyReading(query, formatted), kind: "browse" };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Search failed.";
     logBrowse("web_search", "", query, tick);
@@ -1096,7 +1102,8 @@ async function runRead(
   const cachedPage = recallWithin("page", pageKey(url), 7 * 24 * 60 * 60 * 1000);
   if (cachedPage !== null) {
     noteDuplicate();
-    return { result: `You already read this page in the last 7 days.\n${cachedPage}`, kind: null };
+    const cached = `You already read this page in the last 7 days.\n${cachedPage}`;
+    return { result: withStudyReading(url, cached), kind: null };
   }
   const blocked = beginWeb(flags);
   if (blocked) return { result: blocked, kind: null };
@@ -1117,7 +1124,7 @@ async function runRead(
     const page = await readPage(safe);
     logBrowse("read_page", page.url, null, tick);
     rememberRecall("page", pageKey(page.url), page.text);
-    return { result: page.text, kind: "browse" };
+    return { result: withStudyReading(`${url}\n${page.url}`, page.text), kind: "browse" };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The page could not be read.";
     logBrowse("read_page", url, null, tick);

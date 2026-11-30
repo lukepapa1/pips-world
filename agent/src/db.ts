@@ -1621,6 +1621,12 @@ export function rememberRecall(kind: string, key: string, summary: string, at = 
   ).run(kind, key, summary.slice(0, 1500), at);
 }
 
+export function recentRecall(limit = 12): { kind: string; key: string; summary: string; at: string }[] {
+  return db
+    .prepare(`SELECT kind, key, summary, at FROM recall ORDER BY at DESC LIMIT ?`)
+    .all(limit) as { kind: string; key: string; summary: string; at: string }[];
+}
+
 export function recallWithin(kind: string, key: string, sinceMs: number, now = Date.now()): string | null {
   const row = db.prepare(`SELECT summary, at FROM recall WHERE kind = ? AND key = ?`).get(kind, key) as
     | { summary: string; at: string }

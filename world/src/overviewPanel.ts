@@ -80,6 +80,10 @@ export type OverviewUi = {
   detail: string;
 };
 
+export function isOverviewTab(value: string | undefined): value is OverviewTab {
+  return TABS.some((tab) => tab.id === value);
+}
+
 const TABS: { id: OverviewTab; label: string }[] = [
   { id: "now", label: "Now" },
   { id: "mind", label: "Mind" },
@@ -450,9 +454,27 @@ function placesTab(state: ClientState): string {
   </section>`;
 }
 
-function learningTab(data: OverviewData | null): string {
+function studyBlock(state: ClientState): string {
+  const plans = state.growth?.plans;
+  if (!plans) return `<h3>Studies</h3><p class="muted">Studies load with the village.</p>`;
+  if (plans.length === 0) return `<h3>Studies</h3><p class="empty">No study is open.</p>`;
+  const cards = plans
+    .map((plan) => {
+      const notes = plan.notes.trim()
+        ? `<p>${esc(plan.notes)}</p>`
+        : `<p class="empty">Nothing written on this study yet.</p>`;
+      return `<section><h3>${esc(plan.topic)}</h3><p>${esc(plan.why)}</p><p>${plan.ticksDone} of ${plan.plannedTicks} ticks noted.</p>${notes}</section>`;
+    })
+    .join("");
+  return `<h3>Studies</h3>${cards}`;
+}
+
+function learningTab(state: ClientState, data: OverviewData | null): string {
   const learning = data?.learning;
-  if (!learning || learning.goals.length === 0) return `<p class="empty">No learning recorded yet.</p>`;
+  const studies = studyBlock(state);
+  if (!learning || learning.goals.length === 0) {
+    return `<section>${studies}<h3>Skills</h3><p class="empty">No skills recorded yet.</p></section>`;
+  }
   const tree = learning.goals
     .map((goal) => {
       const skills = goal.skills
@@ -482,6 +504,7 @@ function learningTab(data: OverviewData | null): string {
     .join("");
   const insights = learning.insights.map((line) => `<li>${esc(line)}</li>`).join("");
   return `<section>
+    ${studies}
     <h3>Skill tree</h3>
     ${tree}
     <h3>Level over time</h3>
@@ -505,7 +528,7 @@ export function overviewMarkup(state: ClientState, data: OverviewData | null, ui
       : ui.tab === "mind"
         ? mindTab(data, error, ui)
         : ui.tab === "learning"
-          ? learningTab(data)
+          ? learningTab(state, data)
           : ui.tab === "making"
             ? makingTab(state, data, ui)
           : ui.tab === "blueprints"
