@@ -1,4 +1,4 @@
-export const CREATION_TYPES = ["art", "writing", "design", "game", "site", "mechanic"] as const;
+export const CREATION_TYPES = ["art", "writing", "design", "game", "site", "mechanic", "photo"] as const;
 
 export type CreationType = (typeof CREATION_TYPES)[number];
 

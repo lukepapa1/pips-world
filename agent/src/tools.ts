@@ -14,7 +14,8 @@ import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
 import { continueStudy, endStudy, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { createProject } from "./publish.js";
-import { claimSite, inspectPoi, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
+import { inspectPoi, isAway, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
+import { takePhoto } from "./images.js";
 import { explainToolError } from "./toolArgs.js";
 import { currentCheckIn } from "./traits.js";
 import { inspectMechanic, interactStation, listMechanics, proposeMechanic, testMechanic } from "./mechanics.js";
@@ -388,7 +389,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "travel_to",
     description:
-      "Start walking to a place. Distance costs about one tick per 40 units. Calling it again stops the current walk and starts toward the new place. Example: travel_to(place=\"Mirror Lake\").",
+      "Leave the island by boat for a place. The trip takes about one tick per 40 units of distance. You can return_home at any point. What you report is your own account. Example: travel_to(place=\"Mirror Lake\").",
     parameters: {
       type: "object",
       properties: { place: { type: "string", description: "A place name, such as Mirror Lake or Whispering Woods." } },
@@ -399,7 +400,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "inspect",
     description:
-      "Look at one point of interest at the place you are at. The description is what is there. Example: inspect(poi=\"hollow-oak\").",
+      "Look at one point of interest at the place you have reached. What you notice is stored as your account. Example: inspect(poi=\"hollow-oak\").",
     parameters: {
       type: "object",
       properties: {
@@ -412,7 +413,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   },
   {
     name: "return_home",
-    description: "Start the walk back to the village. Example: return_home().",
+    description: "Turn the boat for home. When the trip ends, you walk up from the dock. Example: return_home().",
     parameters: { type: "object", properties: {} },
     required: [],
   },
@@ -436,18 +437,19 @@ export const PIP_TOOLS: ToolSpec[] = [
     required: [],
   },
   {
-    name: "claim_site",
+    name: "take_photo",
     description:
-      "Ask the owner, rarely, for a building site outside the village. You can already build in the village. Example: claim_site(place=\"Meadow Farm\", reason=\"A shed for the drying herbs.\").",
+      "Make a picture of what you see. subject is what is in the frame. place is where you are. caption is your line for the postcard. Example: take_photo(subject=\"the reed bed in the afternoon\", place=\"Mirror Lake\", caption=\"The reeds were taller than me.\").",
     parameters: {
       type: "object",
       properties: {
-        place: { type: "string", description: "Place name." },
-        reason: { type: "string", description: "Why you want to build there." },
+        subject: { type: "string", description: "What is in the picture." },
+        place: { type: "string", description: "The place you are photographing." },
+        caption: { type: "string", description: "Your caption for the postcard." },
       },
-      required: ["place", "reason"],
+      required: ["subject", "place", "caption"],
     },
-    required: ["place", "reason"],
+    required: ["subject", "place", "caption"],
   },
   {
     name: "propose_mechanic",
@@ -886,6 +888,28 @@ export async function executeTool(
 ): Promise<ToolOutcome> {
   const limited = allowTool(name, flags);
   if (limited) return { result: limited, kind: null };
+  const awayBlocked = new Set([
+    "build",
+    "design_building",
+    "design_blueprint",
+    "preview_blueprint",
+    "lay_path",
+    "save_creation",
+    "finish_creation",
+    "create_project",
+    "display_creation",
+    "move_to",
+    "propose_mechanic",
+    "test_mechanic",
+    "interact",
+    "propose_expansion",
+  ]);
+  if (isAway() && awayBlocked.has(name)) {
+    return {
+      result: "You are away from the island, so this waits until you are home. You can inspect, write diary entries and notes, and take_photo.",
+      kind: null,
+    };
+  }
   switch (name) {
     case "move_to":
       return moveTo(args, tick);
@@ -962,8 +986,8 @@ export async function executeTool(
       return namePlace(args, tick);
     case "stay_out":
       return stayOut(tick);
-    case "claim_site":
-      return claimSite(args, tick);
+    case "take_photo":
+      return takePhoto(args, tick);
     case "report_problem":
       return reportProblem(args, tick);
     case "propose_mechanic":

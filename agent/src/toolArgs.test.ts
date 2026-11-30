@@ -1,3 +1,5 @@
+process.env.IMAGE_ENABLED = "0";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -191,17 +193,17 @@ test("build and design accept the shapes the model returned, plus the aliases", 
     { name: "save_note", raw: '{"topic":"clouds","text":"A wide base stays up."}', expect: /Note saved under clouds/ },
     { name: "search_notes", raw: '{"topic":"clouds"}', expect: /clouds/ },
     { name: "list_creations", raw: '{"filter":""}', expect: /Red square|No creations/ },
-    { name: "look_around", raw: "{}", expect: /village|energy|Ground/ },
-    { name: "travel_to", raw: '{"place":"Mirror Lake"}', expect: /Walking to Mirror Lake/ },
+    { name: "look_around", raw: "{}", expect: /island|dock|boat/ },
+    { name: "travel_to", raw: '{"place":"Mirror Lake"}', expect: /boat for Mirror Lake/ },
     {
       name: "propose_mechanic",
       raw: '{"name":"spring_seeds","reason":"Seeds in spring.","spec":{"resources":[{"id":"seed","name":"Seed","icon":"seed"}],"stations":[],"spawners":[{"id":"spring_seeds","name":"Spring seeds","resource":"seed","every":2,"amount":1,"cap":4,"season":"spring","location":{"x":1,"z":1}}],"creatures":[],"inventory":{"slots":4},"stock":{"capacity":8}}}',
       expect: /Draft spring_seeds version 1/,
     },
     {
-      name: "claim_site",
-      raw: '{"place":"Meadow Farm","reason":"A shed for the drying herbs."}',
-      expect: /Filed for the owner/,
+      name: "take_photo",
+      raw: '{"subject":"reeds","place":"Mirror Lake","caption":"Tall reeds."}',
+      expect: /Photos are off|Photo saved/,
     },
     {
       name: "report_problem",
@@ -216,6 +218,14 @@ test("build and design accept the shapes the model returned, plus the aliases", 
     assert.ok(spec, shape.name);
     const outcome = await run(tools, args, spec, shape.raw, flags);
     assert.match(outcome.result, shape.expect, `${shape.name}: ${outcome.result}`);
+    if (shape.name === "travel_to") {
+      db.sqlite().prepare(`DELETE FROM journeys`).run();
+      db.setSetting("away_since_tick", "");
+      db.setSetting("away_minutes", "0");
+      db.setSetting("land_place", "village");
+      db.setSetting("land_x", "0");
+      db.setSetting("land_z", "0");
+    }
     if (shape.name === "start_study") studyResult = outcome.result;
   }
 

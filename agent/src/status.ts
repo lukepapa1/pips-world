@@ -4,6 +4,7 @@ import { currentSlotId, startupLine } from "./growth.js";
 import { sinceLastTick } from "./clock.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { caps, tokensToday, usageSnapshot, usageToday } from "./usage.js";
+import { imageCostUsd, imageDailyCap, imageModel, imagesEnabled, photoSpendToday, photosToday } from "./images.js";
 
 export function statusLines(): string[] {
   const config = runtimeConfig();
@@ -29,6 +30,7 @@ export function statusLines(): string[] {
       : `Ticks are scheduled every ${config.tickIntervalMinutes} minutes on the village clock. A missed slot is not caught up.`,
     `This slot is ${slot}${slotState ? ` (${slotState})` : ""}.`,
     `Calls today ${used.calls} of ${limits.calls}. Tokens ${tokensToday()} of ${limits.tokens}. Page reads ${used.reads} of ${config.dailyReadCap}. Searches ${used.searches} of ${config.dailySearchCap}. Builds ${used.builds} of ${config.dailyBuildCap}. Ticks today ${used.ticks}.`,
+    `Photos ${imagesEnabled() ? "on" : "off"} with ${imageModel()}. Today ${photosToday()} of ${imageDailyCap()}. About $${imageCostUsd().toFixed(4)} each, $${photoSpendToday().toFixed(4)} today.`,
     usageLine(),
     `Duplicates rejected today: ${duplicatesRejected()}.`,
     `Tool errors: ${toolFailureCount()}.`,

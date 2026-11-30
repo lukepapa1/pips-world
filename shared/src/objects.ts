@@ -1,4 +1,6 @@
-/** Metres from the centre. Objects must sit fully inside this circle. */
+import { islandRadius } from "./land.js";
+
+/** Old village circle. Placement on the island uses islandRadius and buildableLand. */
 export const WORLD_RADIUS = 14.5;
 
 export const VILLAGE_RADIUS = 7.15;
@@ -80,7 +82,7 @@ export function footprintOf(type: string): number {
 }
 
 export function insideWorld(x: number, z: number, type: string, radius = footprintOf(type)): boolean {
-  return Math.hypot(x, z) + radius <= WORLD_RADIUS;
+  return Math.hypot(x, z) + radius <= islandRadius() - 4;
 }
 
 export function overlaps(

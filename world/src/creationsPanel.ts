@@ -1,4 +1,5 @@
 import type { ClientState } from "./state";
+import { postcardHtml } from "./postcard";
 
 export type CreationFilters = {
   type: string;
@@ -7,7 +8,7 @@ export type CreationFilters = {
   starred: boolean;
 };
 
-const TYPES = ["", "art", "writing", "design", "game", "site", "mechanic"];
+const TYPES = ["", "art", "writing", "design", "game", "site", "mechanic", "photo"];
 const STATUSES = ["", "draft", "finished", "published", "archived"];
 
 function esc(value: string): string {
@@ -46,6 +47,21 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
     if (filters.status && item.status !== filters.status) return false;
     return true;
   });
+  const wall = library.items
+    .filter((item) => item.type === "photo" && !item.archived)
+    .map((item) => {
+      const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
+      const pending = item.status === "draft" || item.pipNotes.toLowerCase().includes("photo pending");
+      return postcardHtml({
+        placeName: item.inspiredBy || "The trip",
+        caption: item.title,
+        text: item.description,
+        tick: 0,
+        photoUrl: pending ? null : thumb,
+        pending,
+      });
+    })
+    .join("");
   const cards = shown
     .map((item) => {
       const thumb = item.versions.at(-1)?.thumbnailUrl;
@@ -58,6 +74,7 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
     })
     .join("");
   return `${head}
+    <section class="postcard-wall"><h3>Postcard wall</h3>${wall || `<p class="empty">No photos yet.</p>`}</section>
     <div class="creation-filters">
       <label>Type <select data-filter="type">${TYPES.map((value) => option(value, value || "All", filters.type)).join("")}</select></label>
       <label>Season <select data-filter="season">${seasons.map((value) => option(value, value || "All", filters.season)).join("")}</select></label>
@@ -68,6 +85,18 @@ export function creationsMarkup(state: ClientState, filters: CreationFilters, se
 }
 
 function detail(state: ClientState, item: NonNullable<ClientState["creations"]>["items"][number]): string {
+  if (item.type === "photo") {
+    const thumb = item.versions.at(-1)?.thumbnailUrl ?? null;
+    const pending = item.status === "draft" || item.pipNotes.toLowerCase().includes("photo pending");
+    return postcardHtml({
+      placeName: item.inspiredBy || "The trip",
+      caption: item.title,
+      text: item.description,
+      tick: 0,
+      photoUrl: pending ? null : thumb,
+      pending,
+    });
+  }
   const latest = item.versions.at(-1);
   const first = item.versions[0];
   const images = item.versions.filter((version) => version.thumbnailUrl);

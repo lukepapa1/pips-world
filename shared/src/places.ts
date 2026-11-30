@@ -242,6 +242,44 @@ export function nearestPlaces(x: number, z: number, count = 4): PlaceDef[] {
   return [...PLACES].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, count);
 }
 
+const SIGHT = ["a low stone", "a bent tree", "a still pool", "a worn step", "a pale shell", "a split stump"];
+const BIOME_CYCLE = ["meadow", "forest", "pine", "marsh", "lake", "beach", "hills", "rocky"] as const;
+
+function hashName(name: string): number {
+  let h = 2166136261;
+  for (const char of name.trim().toLowerCase()) h = Math.imul(h ^ char.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
+/** A stable place for a name that is not already in the bible. The same name always yields the same place. */
+export function mintPlace(name: string): PlaceDef {
+  const clean = name.trim().replace(/\s+/g, " ").slice(0, 48);
+  const seed = hashName(clean);
+  const id = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "place";
+  const angle = ((seed % 360) * Math.PI) / 180;
+  const distance = 220 + (seed % 260);
+  const biome = BIOME_CYCLE[seed % BIOME_CYCLE.length] ?? "meadow";
+  const points: PointOfInterest[] = [0, 1, 2, 3].map((index) => {
+    const sight = SIGHT[(seed + index * 3) % SIGHT.length] ?? "a low stone";
+    return {
+      id: `${id}-sight-${index + 1}`,
+      name: sight.charAt(0).toUpperCase() + sight.slice(1),
+      description: `Pip's account of this spot is ${sight}, seen the same way whenever he returns.`,
+    };
+  });
+  return {
+    id,
+    name: clean,
+    biome,
+    x: Math.round(Math.cos(angle) * distance),
+    z: Math.round(Math.sin(angle) * distance),
+    radius: 18,
+    seed,
+    description: `A ${biome} place Pip named ${clean}. The same name always describes the same ground.`,
+    points,
+  };
+}
+
 export function pointOf(place: PlaceDef, id: string): PointOfInterest | undefined {
   const key = id.trim().toLowerCase();
   return place.points.find((point) => point.id === key || point.name.toLowerCase() === key);

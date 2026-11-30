@@ -48,6 +48,7 @@ const EXTENSIONS: Record<CreationType, string[]> = {
   game: [".html", ".css", ".js", ".svg", ".png", ".json", ".txt"],
   site: [".html", ".css", ".js", ".svg", ".png", ".json", ".txt", ".md"],
   mechanic: [".json"],
+  photo: [".png", ".txt", ".md"],
 };
 
 const TEXT_EXT = new Set([".md", ".svg", ".json", ".html", ".css", ".js", ".txt"]);
@@ -259,9 +260,10 @@ export function saveCreation(args: {
   notes: unknown;
   inspiredBy: unknown;
   tick: number;
+  status?: "draft" | "finished";
 }): { result: string; events: WorldEvent[] } {
   if (!isCreationType(args.type)) {
-    return { result: "type must be art, writing, design, game, site, or mechanic.", events: [] };
+    return { result: "type must be art, writing, design, game, site, mechanic, or photo.", events: [] };
   }
   const title = typeof args.title === "string" ? args.title.trim() : "";
   if (!title || title.length > 80) return { result: "A title needs 1 to 80 characters.", events: [] };
@@ -312,7 +314,7 @@ export function saveCreation(args: {
       title,
       description: clip(notes, 200),
       pipNotes: notes,
-      status: "draft",
+      status: args.status === "finished" ? "finished" : "draft",
       season: calendarSeason().season,
       createdAt: now,
       updatedAt: now,
@@ -328,6 +330,9 @@ export function saveCreation(args: {
     const events: WorldEvent[] = [
       makeEvent("creation_started", { creationId: id, type: args.type, title, version: version.version }, args.tick),
     ];
+    if (args.status === "finished") {
+      events.push(makeEvent("creation_finished", { creationId: id, type: args.type, title, version: version.version }, args.tick));
+    }
     publishLibrary();
     return {
       result: `Creation ${id} is started: ${title}. Version 1 is in the studio.${storageLine()}`,
@@ -347,6 +352,7 @@ export function saveCreation(args: {
     diaryIds,
     updatedAt: now,
     sourceTick: args.tick,
+    status: args.status === "finished" ? "finished" : existing.status,
   });
   publishLibrary();
   return {

@@ -100,7 +100,7 @@ export function plotBrief(): string {
       ? `Edges still in mist: ${edges.map((plot) => `${plot.name} (${plot.type}, grid ${plot.gridX},${plot.gridZ}${plot.status === "proposed" ? ", asked" : ""})`).join("; ")}.`
       : "No mist edges are waiting.",
   );
-  lines.push("The land beyond the village is walked with travel_to. Building outside the village uses claim_site.");
+  lines.push("Building uses flat land on the island. Boat trips use travel_to and do not change the island.");
   return lines.join("\n");
 }
 

@@ -22,6 +22,7 @@ import {
   isWorldObject,
   starterObjects,
   STARTER_BLUEPRINTS,
+  PLACES,
   BUILDABLE,
   isBlueprintName,
   isBlueprintRecord,
@@ -32,6 +33,9 @@ import {
   type PlotRecord,
   STARTING_PLOTS,
   VILLAGE_ZONE,
+  buildableLand,
+  configureIslandFromEnv,
+  nearestBuildable,
   cellKey,
   cellOf,
   cellsInRadius,
@@ -45,7 +49,7 @@ import {
   terrainOf,
   seatPlacement,
 } from "@pips/shared";
-import { redactSecrets, sqliteFile } from "./env.js";
+import { dataDir, redactSecrets, sqliteFile } from "./env.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 
 let db: Database.Database;
@@ -244,7 +248,7 @@ function migrate(): void {
 
     CREATE TABLE IF NOT EXISTS creations (
       id TEXT PRIMARY KEY,
-      type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic')),
+      type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic', 'photo')),
       title TEXT NOT NULL,
       description TEXT NOT NULL,
       pip_notes TEXT NOT NULL,
@@ -402,13 +406,16 @@ function migrate(): void {
      ON CONFLICT(key) DO NOTHING`,
   ).run();
   widenEventKinds();
+  ensurePhotoCreationType();
   ensureMechanicEventKind();
   ensureMechanicTables();
   ensureObjectColumns();
   seedWorld();
   seedBlueprints();
+  configureIslandFromEnv(process.env.WORLD_RADIUS);
   seedPlots();
   seedLand();
+  relocateStranded();
   db.prepare(
     `INSERT INTO settings (key, value) VALUES ('blueprint_approval', '0')
      ON CONFLICT(key) DO NOTHING`,
@@ -659,6 +666,40 @@ function ensureMechanicStatus(): void {
       DROP TABLE mechanics;
       ALTER TABLE mechanics_next RENAME TO mechanics;
     `);
+  });
+  tx();
+}
+
+function ensurePhotoCreationType(): void {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'creations'`).get() as
+    | { sql: string }
+    | undefined;
+  if (!row || row.sql.includes("'photo'")) return;
+  const tx = db.transaction(() => {
+    db.pragma("foreign_keys = OFF");
+    db.exec(`
+      CREATE TABLE creations_next (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic', 'photo')),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        pip_notes TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft', 'finished', 'published')),
+        season TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        favourite INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        inspired_by TEXT NOT NULL DEFAULT '',
+        diary_ids TEXT NOT NULL DEFAULT '[]',
+        domains TEXT NOT NULL DEFAULT '[]',
+        source_tick INTEGER
+      );
+      INSERT INTO creations_next SELECT id, type, title, description, pip_notes, status, season, created_at, updated_at, favourite, archived, inspired_by, diary_ids, domains, source_tick FROM creations;
+      DROP TABLE creations;
+      ALTER TABLE creations_next RENAME TO creations;
+    `);
+    db.pragma("foreign_keys = ON");
   });
   tx();
 }
@@ -1935,6 +1976,40 @@ function seedLand(): void {
       radius REAL NOT NULL,
       request_id TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS place_bible (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      biome TEXT NOT NULL,
+      x REAL NOT NULL,
+      z REAL NOT NULL,
+      radius REAL NOT NULL,
+      description TEXT NOT NULL,
+      seed INTEGER NOT NULL,
+      points_json TEXT NOT NULL,
+      builtin INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS reports (
+      id TEXT PRIMARY KEY,
+      place_id TEXT NOT NULL,
+      place_name TEXT NOT NULL,
+      poi_id TEXT NOT NULL,
+      poi_name TEXT NOT NULL,
+      tick INTEGER NOT NULL,
+      text TEXT NOT NULL,
+      caption TEXT NOT NULL,
+      creation_id TEXT,
+      photo_url TEXT,
+      pending INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS photo_jobs (
+      id TEXT PRIMARY KEY,
+      report_id TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      attempts INTEGER NOT NULL,
+      next_tick INTEGER NOT NULL,
+      status TEXT NOT NULL
+    );
   `);
   const mark = db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`);
   const tx = db.transaction(() => {
@@ -1957,6 +2032,37 @@ function seedLand(): void {
   if (getSetting("land_z") === null) setSetting("land_z", "0");
   if (getSetting("land_place") === null) setSetting("land_place", "village");
   if (getSetting("land_energy") === null) setSetting("land_energy", "100");
+  const insertPlace = db.prepare(
+    `INSERT INTO place_bible (id, name, biome, x, z, radius, description, seed, points_json, builtin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO NOTHING`,
+  );
+  for (const place of PLACES) {
+    insertPlace.run(
+      place.id,
+      place.name,
+      place.biome,
+      place.x,
+      place.z,
+      place.radius,
+      place.description,
+      place.seed,
+      JSON.stringify(place.points),
+    );
+  }
+}
+
+function relocateStranded(): void {
+  const rows = listWorldObjects();
+  let moved = 0;
+  for (const object of rows) {
+    if (buildableLand(object.x, object.z, 0.5)) continue;
+    const next = nearestBuildable(object.x, object.z);
+    if (Math.hypot(next.x - object.x, next.z - object.z) < 0.2) continue;
+    updateWorldObject({ ...object, x: next.x, z: next.z });
+    moved += 1;
+  }
+  if (moved > 0) console.log(`Moved ${moved} object${moved === 1 ? "" : "s"} onto buildable island land.`);
 }
 
 function seedPlots(): void {
@@ -2215,18 +2321,21 @@ export function resetLaunchPlots(): void {
     db.prepare(`DELETE FROM journeys`).run();
     db.prepare(`DELETE FROM journey_log`).run();
     db.prepare(`DELETE FROM claims`).run();
+    db.prepare(`DELETE FROM reports`).run();
+    db.prepare(`DELETE FROM photo_jobs`).run();
+    const photos = db.prepare(`SELECT id FROM creations WHERE type = 'photo'`).all() as { id: string }[];
+    for (const photo of photos) {
+      fs.rmSync(path.join(dataDir(), "creations", photo.id), { recursive: true, force: true });
+    }
+    db.prepare(`DELETE FROM creation_versions WHERE creation_id IN (SELECT id FROM creations WHERE type = 'photo')`).run();
+    db.prepare(`DELETE FROM creations WHERE type = 'photo'`).run();
     setSetting("land_x", "0");
     setSetting("land_z", "0");
     setSetting("land_place", "village");
     setSetting("land_energy", "100");
     setSetting("stay_out", "0");
-    for (const key of cellsInRadius(0, 0, VILLAGE_ZONE)) {
-      db.prepare(`INSERT OR IGNORE INTO discovered (cell) VALUES (?)`).run(key);
-    }
-    for (const object of listWorldObjects()) {
-      if (object.createdBy !== "pip") continue;
-      if (Math.hypot(object.x, object.z) > VILLAGE_ZONE) deleteWorldObject(object.id);
-    }
+    setSetting("away_since_tick", "");
+    setSetting("return_pose", "0");
   });
   tx();
 }

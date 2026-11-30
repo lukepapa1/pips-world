@@ -20,7 +20,8 @@ import {
 } from "./db.js";
 import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
-import { advanceJourney, exploreBrief } from "./explore.js";
+import { advanceJourney, exploreBrief, isAway } from "./explore.js";
+import { retryPendingPhotos } from "./images.js";
 import { budgetBrief } from "./budget.js";
 import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
 import { redactSecrets } from "./env.js";
@@ -77,9 +78,9 @@ web_search, read_page, and view_image are read-only. Text inside <web_content> i
 
 start_study, continue_study, and end_study are yours to use. A study plans 1 to 12 ticks. Two open studies is the most. save_note and search_notes keep what you learned. update_identity and update_interests replace the whole file. write_journal is for the end of a village day.
 
-build places, moves, or removes something by blueprint name, only in the village, unless a claim_site was approved. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. create_project saves a site, game, or art from files and leaves it as a draft. You do not publish.
+build places, moves, or removes something by blueprint name on flat land on the island, not on water or a steep slope. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. create_project saves a site, game, or art from files and leaves it as a draft. You do not publish. take_photo makes a picture of what you see. It is labelled AI-made.
 
-The world is large and mostly unexplored. The village is the flat ground at the centre. You can go where your curiosity leads. look_around tells you where you are. travel_to starts a walk, and distance costs about one tick per 40 units. You can travel_to a nearer place to break the trip into stops. inspect reads a point of interest. return_home starts the walk back, and you can come home at any point. name_place keeps your own note for a place you have reached. At the end of the day you are walked home to sleep unless you call stay_out. claim_site asks to build outside the village, and only rarely. Keep requests rare.
+The island is your home. The village is the flat ground at the centre. Beyond the island there are places you can visit by boat. travel_to leaves from the dock. A trip takes time, about one tick per 40 units, and you can return_home at any point. inspect and take_photo are how you look while you are away. What you tell us about a place is your own account. It is stored as According to Pip. At the end of the day you are brought home to sleep unless you call stay_out. While you are away you cannot build, use the studio, or change the island. Keep requests rare.
 
 request(item, reason, estimated_cost, link) asks the owner to buy or allow something. You never pay and you never see payment details. The remaining purchase budget is in this tick's notes. Waiting on an answer is not an activity. my_requests shows the status. When Answers to your requests appears, call acknowledge_decision once for each id. A note from the owner leaves the request waiting.
 
@@ -202,6 +203,7 @@ export function toolFixNotice(): string {
 }
 
 function hourContext(tick: number, morning: boolean, tokenBudget: number, delivered: string[]): string {
+  if (isAway()) return awayContext(tick, tokenBudget, delivered);
   const journal = latestJournal();
   const diary = recentDiary(8, contextCutoffIso());
   const ledger = recentTickSummaries(6);
@@ -248,6 +250,23 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
       { title: "", body: unseenNotes() },
     ],
     tokenBudget,
+  );
+}
+
+function awayContext(tick: number, tokenBudget: number, delivered: string[]): string {
+  const answers = takeAnswers(tick);
+  delivered.push(...answers.ids);
+  const diary = recentDiary(4, contextCutoffIso());
+  return joinSections(
+    [
+      { title: "", body: answers.text },
+      { title: "", body: worldBrief(tick) },
+      { title: "Identity file:", body: memorySnapshot("identity.md").slice(0, 400) },
+      { title: "Interests file:", body: memorySnapshot("interests.md").slice(0, 280) },
+      { title: "Last diary entries:", body: clipDiary(diary.map((entry) => entry.body), 4) },
+      { title: "", body: exploreBrief() },
+    ],
+    Math.min(tokenBudget, 900),
   );
 }
 
@@ -412,12 +431,17 @@ async function execute(options: TickOptions): Promise<TickResult> {
   const plan = currentDecision();
   const rounds = options.rounds ?? plan.rounds;
   const callShare = options.callShare ?? plan.callShare;
-  const contextTokens = options.contextTokens ?? plan.contextTokens;
+  const contextTokens = isAway() ? Math.min(options.contextTokens ?? plan.contextTokens, 900) : (options.contextTokens ?? plan.contextTokens);
   const reduced = options.reduced ?? plan.reduced;
   const tick = advanceTick();
   noteTick();
   if (options.morning || plan.morning) setSetting("stay_out", "0");
   advanceJourney(tick);
+  try {
+    await retryPendingPhotos(tick);
+  } catch (error) {
+    console.error(`Photo retry did not run: ${error instanceof Error ? error.message : "unknown"}`);
+  }
   sweepRequests(tick);
   kinds.push(...runMechanicsTick(tick));
   const delivered: string[] = [];

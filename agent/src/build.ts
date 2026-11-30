@@ -125,7 +125,7 @@ function addObject(
   tick: number,
 ): ToolOutcome {
   const radius = radiusOf({ type, blueprint: type });
-  if (!canBuildAt(x, z, radius)) return { result: "That spot is outside the village. claim_site asks before you build there.", kind: null };
+  if (!canBuildAt(x, z, radius)) return { result: "That spot is water, too steep, or off the island.", kind: null };
   const twin = objects.find((object) => object.type === type && Math.hypot(object.x - x, object.z - z) < 1.5);
   if (twin) {
     noteDuplicate();
@@ -173,7 +173,7 @@ function moveObject(
     return { result: "The houses and the trees that were already here stay where they are.", kind: null };
   }
   const radius = radiusOf(target);
-  if (!canBuildAt(x, z, radius)) return { result: "That spot is outside the village. claim_site asks before you build there.", kind: null };
+  if (!canBuildAt(x, z, radius)) return { result: "That spot is water, too steep, or off the island.", kind: null };
   const blocked = objects.some(
     (object) => object.id !== target.id && overlaps({ x, z, type: target.type }, object, radius, radiusOf(object)),
   );

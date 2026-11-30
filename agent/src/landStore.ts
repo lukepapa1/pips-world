@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   cellsInRadius,
+  islandRadius,
   REVEAL_RADIUS,
   type LandClaim,
   type LandJourney,
@@ -8,7 +9,9 @@ import {
   type LandName,
   type LandView,
   type LandVisit,
+  type Presence,
 } from "@pips/shared";
+import { listReports } from "./reports.js";
 import { getSetting, setSetting, sqlite } from "./db.js";
 
 function num(key: string, fallback: number): number {
@@ -203,15 +206,29 @@ export function saveClaim(claim: LandClaim & { requestId: string }): void {
     .run(claim.placeId, claim.status, claim.x, claim.z, claim.radius, claim.requestId);
 }
 
+function presenceOf(): Presence {
+  if (getSetting("return_pose") === "1") return "returning";
+  const journey = currentJourney();
+  if (journey?.status === "traveling" && journey.ticksDone === 0 && journey.placeId !== "village") return "leaving";
+  if (journey) return "away";
+  if (getSetting("away_since_tick")) return "away";
+  return "home";
+}
+
 export function landView(): LandView {
   const here = landPosition();
+  const minutes = Number(getSetting("away_minutes"));
   return {
     ...here,
-    discovered: listDiscovered(),
+    discovered: [],
     visited: listVisits(),
     names: listNames(),
     journey: currentJourney(),
-    log: listLog(),
-    claims: listClaims(),
+    log: listLog().filter((line) => line.text.startsWith("Left by boat") || line.text.startsWith("Returned home")),
+    claims: [],
+    presence: presenceOf(),
+    awayMinutes: Number.isFinite(minutes) ? minutes : 0,
+    islandRadius: islandRadius(),
+    reports: listReports(),
   };
 }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SEASONS, type Season, type WorldState } from "@pips/shared";
+import { SEASONS, islandRadius, type Season, type WorldState } from "@pips/shared";
 import type { Quality } from "./quality";
 
 export type SeasonLook = {
@@ -225,9 +225,9 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     hemi.color.copy(top);
     hemi.groundColor.copy(grass).lerp(nightGround, night);
     hemi.intensity = THREE.MathUtils.lerp(0.78, 0.2, night);
-    const mist = shown.weights.winter;
-    fog.near = THREE.MathUtils.lerp(36, 16, mist);
-    fog.far = THREE.MathUtils.lerp(82, 46, mist);
+    const reach = islandRadius();
+    fog.near = reach * 1.35;
+    fog.far = reach * 3.6;
 
     placeOnSky(angle, Math.max(elev, 0.12), 1, sunDir);
     placeOnSky(angle + Math.PI, Math.max(-elev, 0.22), 1, moonDir);

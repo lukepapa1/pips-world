@@ -90,15 +90,15 @@ test("near-duplicate diary, notes, studies, creations, and builds are rejected o
     assert.equal(db.listWorldObjects().filter((object) => object.createdBy === "pip" && object.type === "bench").length, 1);
 
     const proposal = await tools.executeTool(
-      "claim_site",
-      { place: "Meadow Farm", reason: "Somewhere quiet to sit and listen." },
+      "request",
+      { item: "A coil of rope", reason: "For the dock.", estimated_cost: 0, link: "" },
       7,
       flags,
     );
     assert.match(proposal.result, /Filed/);
     const proposalAgain = await tools.executeTool(
-      "claim_site",
-      { place: "Meadow Farm", reason: "The same quiet spot." },
+      "request",
+      { item: "A coil of rope", reason: "For the dock.", estimated_cost: 0, link: "" },
       8,
       flags,
     );

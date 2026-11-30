@@ -222,6 +222,7 @@ export type Village = {
   mailboxBadge: HTMLSpanElement;
   update(time: number): void;
   setNight(amount: number): void;
+  setAway(on: boolean): void;
   setBrowsing(on: boolean): void;
   setSeason(weights: Record<Season, number>): void;
   setQuality(quality: Quality): void;
@@ -348,6 +349,44 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     buildings[id] = group;
   }
   for (const id of ["home", "library", "workshop", "gallery", "mailbox"] as BuildingId[]) mountFixed(id);
+
+  const awaySign = new THREE.Group();
+  awaySign.name = "away-sign";
+  awaySign.visible = false;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.48, 0.06), mat("#f6f0e4", { roughness: 0.85 }));
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 96;
+  const paint = canvas.getContext("2d");
+  if (paint) {
+    paint.fillStyle = "#f6f0e4";
+    paint.fillRect(0, 0, 256, 96);
+    paint.fillStyle = "#2a241c";
+    paint.font = "700 54px Nunito, sans-serif";
+    paint.textAlign = "center";
+    paint.textBaseline = "middle";
+    paint.fillText("Away", 128, 50);
+  }
+  const label = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 0.38),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas) }),
+  );
+  label.position.z = 0.04;
+  awaySign.add(board, label);
+  awaySign.position.set(0, 1.7, 1.55);
+  buildings.home.add(awaySign);
+
+  function setAway(on: boolean): void {
+    awaySign.visible = on;
+    buildings.home.traverse((node) => {
+      if (node.name !== "window" || !(node instanceof THREE.Mesh)) return;
+      const material = node.material;
+      if (!(material instanceof THREE.MeshStandardMaterial)) return;
+      material.color.set(on ? "#241e18" : "#f3d7a8");
+      material.emissive.set(on ? "#120e0c" : "#ffb15a");
+      material.emissiveIntensity = on ? 0.02 : 0.18;
+    });
+  }
 
   const studioPorch = new THREE.Group();
   studioPorch.name = "studio-porch";
@@ -999,6 +1038,7 @@ export function createVillage(scene: THREE.Scene, quality: Quality): Village {
     diaryBadge,
     mailboxBadge,
     setNight,
+    setAway,
     setBrowsing,
     setSeason,
     setQuality,

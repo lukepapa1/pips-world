@@ -39,32 +39,29 @@ test("travel takes a tick per forty units, and a reset clears what he has seen",
   const build = await import("./build.js");
   db.openDatabase();
   try {
-    const ticks = travelTicks(0, 0, 55, -70);
-    assert.equal(ticks, Math.max(1, Math.ceil(Math.hypot(55, -70) / 40)));
+    const dock = (await import("@pips/shared")).dockPoint();
+    const place = (await import("@pips/shared")).placeByQuery("Mirror Lake");
+    assert.ok(place);
+    const ticks = travelTicks(dock.x, dock.z, place?.x ?? 0, place?.z ?? 0);
+    assert.equal(ticks, Math.max(1, Math.ceil(Math.hypot((place?.x ?? 0) - dock.x, (place?.z ?? 0) - dock.z) / 40)));
     const flags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
-    const walk = await tools.executeTool("travel_to", { place: "Mirror Lake" }, 1, flags);
-    assert.match(walk.result, /Walking to Mirror Lake/);
-    assert.match(walk.result, new RegExp(`${ticks} tick`));
-
-    const outside = build.runBuild({ action: "add", type: "bench", x: 55, z: -70 }, 2);
-    assert.match(outside.result, /outside the village/);
     const home = build.runBuild({ action: "add", type: "bench", x: 1, z: 1 }, 3);
     assert.match(home.result, /Placed/);
+    let wet = { x: 0, z: 0 };
+    for (let x = -40; x > -140; x -= 3) {
+      if (sampleLand(x, -36).water) {
+        wet = { x, z: -36 };
+        break;
+      }
+    }
+    const outside = build.runBuild({ action: "add", type: "bench", x: wet.x, z: wet.z }, 2);
+    assert.match(outside.result, /water|steep|off the island|away/);
 
-    const claim = await tools.executeTool(
-      "claim_site",
-      { place: "Mirror Lake", reason: "A bench by the water." },
-      4,
-      flags,
-    );
-    assert.match(claim.result, /Filed/);
-    const request = db.listRequests().find((row) => row.kind === "claim");
-    assert.ok(request);
-    if (!request) return;
-    const { settleRequest } = await import("./requests.js");
-    settleRequest(request.id, "approved", 5, "Yes");
-    const granted = build.runBuild({ action: "add", type: "bench", x: 55, z: -70 }, 6);
-    assert.match(granted.result, /Placed/);
+    const walk = await tools.executeTool("travel_to", { place: "Mirror Lake" }, 1, flags);
+    assert.match(walk.result, /boat for Mirror Lake/);
+    assert.match(walk.result, new RegExp(`${ticks} tick`));
+    const blocked = await tools.executeTool("build", { action: "add", type: "bench", x: 4, z: 4 }, 4, flags);
+    assert.match(blocked.result, /away/);
 
     for (let tick = 2; tick <= ticks + 1; tick += 1) explore.advanceJourney(tick);
     const seen = db.listPlots();
@@ -75,8 +72,9 @@ test("travel takes a tick per forty units, and a reset clears what he has seen",
 
     db.resetLaunchPlots();
     const after = await tools.executeTool("look_around", {}, 8, flags);
-    assert.match(after.result, /village|Village|energy/i);
-    assert.equal(db.listWorldObjects().some((object) => Math.hypot(object.x, object.z) > 36), false);
+    assert.match(after.result, /island|village|energy/i);
+    const reports = await import("./reports.js");
+    assert.equal(reports.listReports().length, 0);
   } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });

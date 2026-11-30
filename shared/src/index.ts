@@ -193,33 +193,52 @@ export {
   starterObjects,
 } from "./objects.js";
 export type { PlotRecord, PlotStatus, Terrain, TerrainSample } from "./plots.js";
-export type { Biome, LandClaim, LandJourney, LandLog, LandName, LandSample, LandView, LandVisit } from "./land.js";
+export type {
+  Biome,
+  IslandZone,
+  LandClaim,
+  LandJourney,
+  LandLog,
+  LandName,
+  LandSample,
+  LandView,
+  LandVisit,
+  Presence,
+  TravelReport,
+} from "./land.js";
 export {
   DISCOVERY_CELL,
+  LAND_SLOPE,
   REVEAL_RADIUS,
   TRAVEL_UNITS_PER_TICK,
   VILLAGE_BLEND,
   VILLAGE_CORE,
   VILLAGE_ZONE,
-  WORLD_HALF,
-  WORLD_SIZE,
+  buildableLand,
   cellKey,
   cellOf,
   cellsInRadius,
   clampToWorld,
+  coastRadius,
+  configureIsland,
+  configureIslandFromEnv,
+  dockPath,
+  dockPoint,
   groundHeightAt,
   inVillage,
+  islandRadius,
+  islandZones,
   journeyPoint,
+  nearestBuildable,
   sampleLand,
   setGroundFloors,
-  shoreX,
   smoothstep,
   travelTicks,
 } from "./land.js";
 export { SLOPE_LIMIT, seatPlacement } from "./seat.js";
 export type { Seat } from "./seat.js";
 export type { PlaceDef, PointOfInterest } from "./places.js";
-export { PLACES, VILLAGE_PLACE, nearestPlaces, placeById, placeByQuery, pointOf, routeOf } from "./places.js";
+export { PLACES, VILLAGE_PLACE, mintPlace, nearestPlaces, placeById, placeByQuery, pointOf, routeOf } from "./places.js";
 export {
   PLOT_SIZE,
   PLOT_STATUSES,

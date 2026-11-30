@@ -63,16 +63,24 @@
           <canvas id="mini-map" width="36" height="36" aria-hidden="true"></canvas>
           Map
         </button>
+        <button type="button" id="open-travel" aria-expanded="false" aria-controls="travel-journal">Travel</button>
         <button type="button" id="quality" aria-pressed="false">Graphics: low</button>
         <button type="button" id="find-pip">Find Pip</button>
         <button type="button" id="watch-pip" aria-pressed="false">Watch</button>
       </div>
       <section id="plot-map" hidden>
         <header>
-          <h2>World</h2>
+          <h2>Island</h2>
           <button type="button" id="close-map" class="close">Close</button>
         </header>
-        <canvas id="plot-map-canvas" width="280" height="280" aria-label="World map, mist, places, and Pip"></canvas>
+        <canvas id="plot-map-canvas" width="280" height="280" aria-label="Island map"></canvas>
+      </section>
+      <section id="travel-journal" class="sheet" hidden>
+        <header>
+          <h2>Travel journal</h2>
+          <button type="button" id="close-travel" class="close">Close</button>
+        </header>
+        <div id="travel-body" class="panel-body"></div>
       </section>
 
       <section id="pip-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pip-sheet-title" hidden>

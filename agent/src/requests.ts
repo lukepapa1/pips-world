@@ -124,7 +124,8 @@ export function fileRequest(input: {
 
 function effectFor(row: RequestRow, decision: "approved" | "denied" | "expired", tick: number): string {
   if (decision === "expired") return "No answer. Carry on without it.";
-  if (row.kind === "claim" || row.kind === "expansion") {
+  if (row.kind === "claim") return "The island is already open to build. This claim changes nothing.";
+  if (row.kind === "expansion") {
     const place = placeByQuery(row.target);
     if (!place) return decision === "approved" ? "The site is open to build." : "The site was not granted.";
     saveClaim({

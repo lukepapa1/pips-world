@@ -12,8 +12,8 @@ import { blueprintMarkup, mountBuildingPreviews, pendingBlueprintCount } from ".
 import { growthMarkup } from "./growthPanel";
 import { creationsMarkup, type CreationFilters } from "./creationsPanel";
 import { queueThumbnails } from "./creationThumbs";
-import { placeById } from "@pips/shared";
 import { bindInboxSwipe, inboxCount, inboxMarkup } from "./inboxPanel";
+import { postcardHtml } from "./postcard";
 import { connect } from "./socket";
 import type { OverviewData, OverviewTab, OverviewUi } from "./overviewPanel";
 import { eventClass, eventLabel, eventText } from "./describe";
@@ -87,7 +87,15 @@ function setCount(element: HTMLElement, count: number): void {
   element.textContent = count > 9 ? "9+" : String(count);
 }
 
-function diaryMarkup(entries: DiaryRow[]): string {
+function awayLabel(minutes: number): string {
+  if (minutes <= 0) return "Away exploring · just left";
+  if (minutes < 60) return `Away exploring · ${minutes} minutes`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `Away exploring · ${hours} h ${rest} min` : `Away exploring · ${hours} h`;
+}
+
+function diaryMarkup(entries: DiaryRow[], reports: ClientState["land"]["reports"]): string {
   if (entries.length === 0) {
     return `<div class="empty-state"><h3>The diary is blank.</h3><p>Pip writes a note at the end of each tick. It will show up here.</p></div>`;
   }
@@ -113,6 +121,10 @@ function diaryMarkup(entries: DiaryRow[]): string {
           <button type="button" data-hide-diary="${esc(entry.id)}">Hide</button>
         </header>
         <p>${esc(entry.body)}</p>
+        ${reports
+          .filter((report) => report.tick === entry.tick)
+          .map((report) => postcardHtml(report))
+          .join("")}
       </article>`;
     }
     html += `</section>`;
@@ -727,11 +739,13 @@ export function createUI(
         sawConnection = true;
         const place = state.pipAt ? BUILDING_NAMES[state.pipAt] : "between places";
         const draft = state.creations?.items.find((item) => item.status === "draft" && !item.archived);
-        const journey = state.land.journey?.status === "traveling" ? placeById(state.land.journey.placeId)?.name : null;
+        const away = state.land.presence === "away" || state.land.presence === "leaving";
         clockText.textContent = state.paused
           ? "Pip is paused"
-          : journey
-            ? `Pip is walking to ${journey}`
+          : away
+            ? awayLabel(state.land.awayMinutes)
+            : state.land.presence === "returning"
+              ? "Back at the dock"
             : state.browsing
               ? `Pip is reading`
               : draft
@@ -784,7 +798,7 @@ export function createUI(
       const nextDiary = state.diary.map((entry) => `${entry.id}:${entry.readAt ?? ""}`).join("|");
       if (nextDiary !== diarySig) {
         const diaryTop = diaryBody.scrollTop;
-        diaryBody.innerHTML = diaryMarkup(state.diary);
+        diaryBody.innerHTML = diaryMarkup(state.diary, state.land.reports);
         diaryBody.scrollTop = diaryTop;
         diarySig = nextDiary;
       }

@@ -1,4 +1,4 @@
-import { BUILDINGS, isBlueprintName, resolveSpec, validateBlueprint, WORLD_RADIUS, type BlueprintSpec, type PathPoint } from "@pips/shared";
+import { BUILDINGS, buildableLand, isBlueprintName, resolveSpec, validateBlueprint, type BlueprintSpec, type PathPoint } from "@pips/shared";
 import { renderBlueprintPng } from "./previewPng.js";
 import { ownerDate } from "./clock.js";
 import {
@@ -161,7 +161,7 @@ function parsePoints(value: unknown): { points: PathPoint[] } | { error: string 
     const point = item as { x?: unknown; z?: unknown };
     if (typeof point.x !== "number" || typeof point.z !== "number") return { error: "Each point needs numeric x and z." };
     if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return { error: "Each point needs numeric x and z." };
-    if (Math.hypot(point.x, point.z) > WORLD_RADIUS) return { error: "A point sits outside the village." };
+    if (!buildableLand(point.x, point.z, 0)) return { error: "A point sits in the water or off the island." };
     points.push({ x: Math.round(point.x * 100) / 100, z: Math.round(point.z * 100) / 100 });
   }
   return { points };

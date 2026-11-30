@@ -898,3 +898,22 @@ body.is-paused #scene { filter: saturate(0.72); }
 .budget p { margin: 8px 0 4px; }
 .budget-gauge { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
 .budget-gauge > span { display: block; height: 100%; background: var(--moss); }
+
+.postcard-wall { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0; }
+.postcard {
+  width: min(100%, 280px);
+  margin: 12px 0;
+  padding: 12px;
+  background: #fffaf3;
+  border: 1px solid #e4d5c0;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(48, 32, 16, 0.14);
+}
+.postcard img { width: 100%; height: auto; border-radius: 8px; display: block; background: #d7e6ea; }
+.postcard figcaption { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 14px; }
+.postcard figcaption strong { font-family: Fraunces, Nunito, sans-serif; font-size: 16px; }
+.postcard .according, .according-note { color: #5c5146; }
+.postcard .ai-made { font-weight: 600; }
+.postcard-pending { min-height: 120px; margin: 0; padding: 16px; background: #f6f0e4; border-radius: 8px; }
+#travel-journal { max-width: 420px; }
+#plot-map h2, #travel-journal h2 { font-family: Nunito, sans-serif; }

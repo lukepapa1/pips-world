@@ -1,4 +1,4 @@
-import { BUILDING_NAMES, isBuildingId, placeById, type BlueprintRecord, type WorldEvent } from "@pips/shared";
+import { BUILDING_NAMES, isBuildingId, type BlueprintRecord, type WorldEvent } from "@pips/shared";
 import * as THREE from "three";
 import { eventText } from "./describe";
 import { makeBlueprintMesh } from "./render/blueprintMesh";
@@ -436,24 +436,21 @@ function statsTab(data: OverviewData | null, error: string): string {
 
 function placesTab(state: ClientState): string {
   const land = state.land;
-  const visits = land.visited
-    .map((visit) => {
-      const place = placeById(visit.placeId);
-      const note = land.names.find((item) => item.placeId === visit.placeId)?.note;
-      const label = note ? `${place?.name ?? visit.placeId} · ${note}` : place?.name ?? visit.placeId;
-      return `<li><strong>${esc(label)}</strong> <span class="muted">tick ${visit.firstTick}</span></li>`;
-    })
+  const away = land.presence === "away" || land.presence === "leaving";
+  const status = away
+    ? `<p>Away exploring. ${land.awayMinutes} minutes gone. According to Pip, this is his trip, not a checked fact.</p>`
+    : `<p class="muted">On the island.</p>`;
+  const reports = land.reports
+    .map(
+      (report) =>
+        `<li><strong>${esc(report.placeName)}</strong> ${esc(report.caption || report.text)} <span class="muted">tick ${report.tick} · According to Pip</span></li>`,
+    )
     .join("");
-  const log = land.log.map((line) => `<li>${esc(line.text)} <span class="muted">tick ${line.tick}</span></li>`).join("");
-  const journey = land.journey?.status === "traveling"
-    ? `<p>Walking toward ${esc(placeById(land.journey.placeId)?.name ?? land.journey.placeId)}. ${land.journey.ticksDone} of ${land.journey.ticksTotal} ticks.</p>`
-    : `<p class="muted">${esc(placeById(land.placeId)?.name ?? "The village")}. Energy ${land.energy}.</p>`;
   return `<section>
-    ${journey}
-    <h3>Places visited</h3>
-    ${visits ? `<ul>${visits}</ul>` : `<p class="empty">No places visited yet.</p>`}
-    <h3>Journey log</h3>
-    ${log ? `<ul>${log}</ul>` : `<p class="empty">No journeys yet.</p>`}
+    ${status}
+    <h3>Travel journal</h3>
+    <p class="according-note">According to Pip. These are his accounts, not checked facts.</p>
+    ${reports ? `<ul>${reports}</ul>` : `<p class="empty">No accounts yet.</p>`}
   </section>`;
 }
 

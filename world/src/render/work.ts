@@ -1,4 +1,4 @@
-import { placeById, type BuildingId } from "@pips/shared";
+import { type BuildingId } from "@pips/shared";
 import type { ClientState } from "../state";
 import type { Pip, WorkTool } from "./pip";
 
@@ -66,21 +66,7 @@ export function createWork() {
           }
         }
       }
-      const journey = state.land.journey;
-      if (journey?.status === "traveling") {
-        const name = placeById(journey.placeId)?.name ?? "the wild";
-        const progress = journey.ticksTotal <= 0 ? 0 : journey.ticksDone / journey.ticksTotal;
-        live = {
-          label: `Exploring ${name}`,
-          tool: "magnifier",
-          from: performance.now(),
-          until: performance.now() + 60_000,
-          place: null,
-          progress,
-        };
-        hooks.pip.setWork(live.label, live.tool, progress);
-        hooks.working(null);
-      } else if (live && live.progress !== null) {
+      if (live && live.progress !== null) {
         hooks.pip.sparkle();
         hooks.pip.setWork(null, null, null);
         hooks.working(null);

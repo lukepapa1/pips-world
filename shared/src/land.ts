@@ -1,7 +1,3 @@
-import { PLACES, routeOf } from "./places.js";
-
-export const WORLD_SIZE = 600;
-export const WORLD_HALF = WORLD_SIZE / 2;
 export const VILLAGE_ZONE = 36;
 /** Flat village green. The blend ring runs from here out to VILLAGE_BLEND. */
 export const VILLAGE_CORE = 40;
@@ -9,6 +5,32 @@ export const VILLAGE_BLEND = 60;
 export const DISCOVERY_CELL = 20;
 export const TRAVEL_UNITS_PER_TICK = 40;
 export const REVEAL_RADIUS = 22;
+/** A rise above this, across a small footprint, is too steep to build on. */
+export const LAND_SLOPE = 0.55;
+
+const DEFAULT_RADIUS = 160;
+let radius = DEFAULT_RADIUS;
+
+/** Island radius in world units. The island is about twice this across. */
+export function islandRadius(): number {
+  return radius;
+}
+
+/** Read once at startup. Raising WORLD_RADIUS rebuilds the same island larger. */
+export function configureIsland(next: number): void {
+  if (!Number.isFinite(next)) return;
+  radius = Math.min(480, Math.max(80, next));
+}
+
+export function configureIslandFromEnv(raw: string | undefined): void {
+  if (raw === undefined || raw.trim() === "") {
+    configureIsland(DEFAULT_RADIUS);
+    return;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) configureIsland(DEFAULT_RADIUS);
+  else configureIsland(parsed);
+}
 
 export const BIOMES = ["meadow", "forest", "pine", "marsh", "lake", "beach", "hills", "rocky"] as const;
 export type Biome = (typeof BIOMES)[number];
@@ -33,10 +55,6 @@ const RGB: Record<Biome, [number, number, number]> = {
   rocky: [0.55, 0.52, 0.48],
 };
 
-function fade(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
 export function smoothstep(edge0: number, edge1: number, value: number): number {
   const span = edge1 - edge0;
   if (span <= 0) return value >= edge1 ? 1 : 0;
@@ -54,29 +72,6 @@ export function setGroundFloors(next: FloorPatch[]): void {
   floors = next;
 }
 
-const ROUTES = PLACES.map((place) => routeOf(place));
-
-function segmentDistance(x: number, z: number, a: { x: number; z: number }, b: { x: number; z: number }): number {
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const len2 = dx * dx + dz * dz;
-  if (len2 < 1e-6) return Math.hypot(x - a.x, z - a.z);
-  const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2));
-  return Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
-}
-
-function onRoute(x: number, z: number, reach: number): boolean {
-  for (const route of ROUTES) {
-    for (let index = 0; index < route.length - 1; index += 1) {
-      const a = route[index];
-      const b = route[index + 1];
-      if (!a || !b) continue;
-      if (segmentDistance(x, z, a, b) <= reach) return true;
-    }
-  }
-  return false;
-}
-
 function hash2(ix: number, iz: number): number {
   let h = Math.imul(ix * 374761393 ^ iz * 668265263, 1274126177);
   h = (h ^ (h >>> 13)) >>> 0;
@@ -86,13 +81,15 @@ function hash2(ix: number, iz: number): number {
 function noise(x: number, z: number): number {
   const x0 = Math.floor(x);
   const z0 = Math.floor(z);
-  const fx = fade(x - x0);
-  const fz = fade(z - z0);
+  const fx = x - x0;
+  const fz = z - z0;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fz * fz * (3 - 2 * fz);
   const v00 = hash2(x0, z0);
   const v10 = hash2(x0 + 1, z0);
   const v01 = hash2(x0, z0 + 1);
   const v11 = hash2(x0 + 1, z0 + 1);
-  return v00 + (v10 - v00) * fx + (v01 - v00) * fz + (v00 - v10 - v01 + v11) * fx * fz;
+  return v00 + (v10 - v00) * u + (v01 - v00) * v + (v00 - v10 - v01 + v11) * u * v;
 }
 
 function fbm(x: number, z: number): number {
@@ -109,23 +106,90 @@ function fbm(x: number, z: number): number {
   return n / sum;
 }
 
-export function shoreX(z: number): number {
-  return 150 + Math.sin(z / 48) * 18 + (noise(z / 28, 3.2) - 0.5) * 12;
+function lakeCenter(): { x: number; z: number; radius: number } {
+  const reach = islandRadius();
+  return { x: -reach * 0.28, z: -reach * 0.22, radius: Math.max(16, reach * 0.1) };
 }
 
-export function riverZ(x: number): number {
-  return -58 + x * 0.06 + Math.sin(x / 52) * 18;
+function hillCenter(): { x: number; z: number; radius: number } {
+  const reach = islandRadius();
+  return { x: -reach * 0.36, z: reach * 0.1, radius: Math.max(26, reach * 0.18) };
+}
+
+function knobCenter(): { x: number; z: number } {
+  const reach = islandRadius();
+  return { x: reach * 0.22, z: reach * 0.4 };
+}
+
+/** Coast radius at this angle, a few units of wobble so the beach is not a perfect circle. */
+export function coastRadius(x: number, z: number): number {
+  const angle = Math.atan2(z, x);
+  const wobble = Math.sin(angle * 5 + 0.6) * 0.018 + (noise(Math.cos(angle) * 3, Math.sin(angle) * 3) - 0.5) * 0.02;
+  return islandRadius() * (0.96 + wobble);
+}
+
+/** East-south beach, inside the sand, clear of the lake and the hill. */
+export function dockPoint(): { x: number; z: number } {
+  const angle = 0.22;
+  const reach = coastRadius(Math.cos(angle), Math.sin(angle)) - 12;
+  return { x: Math.cos(angle) * reach, z: Math.sin(angle) * reach };
+}
+
+export function dockPath(): { x: number; z: number }[] {
+  const dock = dockPoint();
+  return [
+    { x: 10, z: 3 },
+    { x: dock.x * 0.42, z: dock.z * 0.35 },
+    { x: dock.x * 0.78, z: dock.z * 0.72 },
+    dock,
+  ];
+}
+
+function segmentDistance(x: number, z: number, a: { x: number; z: number }, b: { x: number; z: number }): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1e-6) return Math.hypot(x - a.x, z - a.z);
+  const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2));
+  return Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+}
+
+function onDockPath(x: number, z: number, reach: number): boolean {
+  const route = dockPath();
+  for (let index = 0; index < route.length - 1; index += 1) {
+    const a = route[index];
+    const b = route[index + 1];
+    if (!a || !b) continue;
+    if (segmentDistance(x, z, a, b) <= reach) return true;
+  }
+  return false;
+}
+
+function streamDistance(x: number, z: number): number {
+  const hill = hillCenter();
+  const lake = lakeCenter();
+  const dx = lake.x - hill.x;
+  const dz = lake.z - hill.z;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1) return 99;
+  const t = Math.min(1, Math.max(0, ((x - hill.x) * dx + (z - hill.z) * dz) / len2));
+  if (t < 0.08 || t > 0.92) return 99;
+  const wobble = Math.sin(t * 7.5) * 5;
+  const px = hill.x + dx * t;
+  const pz = hill.z + dz * t + wobble;
+  return Math.hypot(x - px, z - pz);
 }
 
 export function clampToWorld(x: number, z: number): { x: number; z: number } {
-  return {
-    x: Math.min(WORLD_HALF - 2, Math.max(-WORLD_HALF + 2, x)),
-    z: Math.min(WORLD_HALF - 2, Math.max(-WORLD_HALF + 2, z)),
-  };
+  const limit = coastRadius(x, z) - 8;
+  const dist = Math.hypot(x, z);
+  if (dist <= limit || dist < 0.001) return { x, z };
+  const scale = limit / dist;
+  return { x: x * scale, z: z * scale };
 }
 
-export function inVillage(x: number, z: number, radius = 0): boolean {
-  return Math.hypot(x, z) + radius <= VILLAGE_ZONE;
+export function inVillage(x: number, z: number, pad = 0): boolean {
+  return Math.hypot(x, z) + pad <= VILLAGE_ZONE;
 }
 
 export function cellOf(x: number, z: number): { cx: number; cz: number } {
@@ -147,57 +211,51 @@ export function travelTicks(fromX: number, fromZ: number, toX: number, toZ: numb
 
 export function sampleLand(x: number, z: number): LandSample {
   const dist = Math.hypot(x, z);
-  const broad = fbm(x / 96, z / 96);
-  const fine = fbm(x / 38 + 19, z / 38 - 7);
-  let height = (broad - 0.46) * 6.5 + (fine - 0.5) * 1.3;
+  const coast = coastRadius(x, z);
+  const inland = coast - dist;
+  const lake = lakeCenter();
+  const hill = hillCenter();
+  const knob = knobCenter();
+  const lakeDist = Math.hypot(x - lake.x, z - lake.z);
+  const hillDist = Math.hypot(x - hill.x, z - hill.z);
+  const knobDist = Math.hypot(x - knob.x, z - knob.z);
+  const stream = streamDistance(x, z);
 
-  const peak = Math.hypot(x + 150, z + 160);
-  if (peak < 78) height += (1 - peak / 78) ** 1.6 * 13;
-  if (x < -70 && Math.abs(z + 28) < 55) height += (1 - Math.min(1, Math.abs(z + 28) / 55)) * 3.4;
-  const mill = Math.hypot(x - 70, z - 115);
-  if (mill < 42) height += (1 - mill / 42) * 2.6;
-  const caves = Math.hypot(x + 170, z - 90);
-  if (caves < 40) height += (1 - caves / 40) * 3.8;
-  const ruins = Math.hypot(x + 35, z - 130);
-  if (ruins < 28) height += (1 - ruins / 28) * 1.1;
+  let height = (fbm(x / 88, z / 88) - 0.5) * 1.15 + (fbm(x / 34 + 4, z / 34 - 3) - 0.5) * 0.35;
+  if (Math.abs(z) < 10 && x > 36) height = Math.max(0.05, (dist - 40) * 0.012);
+  if (hillDist < hill.radius) height += (1 - hillDist / hill.radius) ** 1.7 * 5.2;
+  if (knobDist < 6) height += (1 - knobDist / 6) ** 1.4 * 3.4;
 
-  const shore = shoreX(z);
-  const river = Math.abs(z - riverZ(x));
-  const lake = Math.hypot(x - 55, z + 70);
   let water = false;
-  if (x > shore + 10) {
-    height = -1.05;
+  if (inland < -2) {
+    height = -1.15 - Math.min(2.4, (-inland) * 0.02);
     water = true;
-  } else if (x > shore - 8) {
-    height = Math.min(height, 0.12 + (shore + 10 - x) * 0.02);
+  } else if (inland < 16) {
+    height = Math.min(height, 0.08 + inland * 0.035);
   }
-  if (x < shore - 2 && x > -170 && river < 7) {
-    height = Math.min(height, -0.25);
-    if (river < 3.4) water = true;
+  if (lakeDist < lake.radius) {
+    height = Math.min(height, -0.35);
+    if (lakeDist < lake.radius - 3) water = true;
   }
-  if (lake < 20) {
-    height = Math.min(height, -0.45);
-    if (lake < 16.5) water = true;
+  if (!water && stream < 2.4 && dist > VILLAGE_BLEND) {
+    height = Math.min(height, -0.2);
+    if (stream < 1.35) water = true;
   }
+
   const openHeight = height;
   if (dist <= VILLAGE_CORE) height = 0;
   else if (dist < VILLAGE_BLEND) height = openHeight * smoothstep(VILLAGE_CORE, VILLAGE_BLEND, dist);
-  height = Math.max(-1.4, Math.min(15, height));
+  if (water && dist > VILLAGE_CORE) height = Math.min(height, openHeight);
+  height = Math.max(-2.2, Math.min(12, height));
 
   let biome: Biome = "meadow";
-  if (x > shore + 6) biome = "lake";
-  else if (x > shore - 14) biome = "beach";
-  else if (water && lake < 22) biome = "lake";
+  if (water && inland < 0) biome = "lake";
+  else if (water && lakeDist < lake.radius) biome = "lake";
   else if (water) biome = "lake";
-  else if (height > 5.5) biome = "rocky";
-  else if (x < -80 && z < 20 && z > -90) biome = "pine";
-  else if (Math.hypot(x - 40, z + 160) < 36) biome = "marsh";
-  else if (height > 2) biome = "hills";
-  else if (fine > 0.56 && dist > VILLAGE_ZONE) biome = "forest";
-
-  for (const place of PLACES) {
-    if (Math.hypot(x - place.x, z - place.z) < place.radius * 0.72) biome = place.biome;
-  }
+  else if (inland < 18) biome = "beach";
+  else if (knobDist < 6 && height > 2.2) biome = "rocky";
+  else if (hillDist < hill.radius * 0.85 && height > 1.4) biome = "hills";
+  else if (x < -islandRadius() * 0.08 && z > islandRadius() * 0.08 && dist > VILLAGE_BLEND) biome = "forest";
 
   const tint = 0.94 + (hash2(Math.floor(x * 0.5), Math.floor(z * 0.5)) - 0.5) * 0.1;
   const rgb = RGB[biome];
@@ -214,32 +272,108 @@ export function sampleLand(x: number, z: number): LandSample {
     g = vg + (g - vg) * blend;
     b = vb + (b - vb) * blend;
   }
-  return {
-    height,
-    biome,
-    water: biome === "lake" && (water || x > shore),
-    r,
-    g,
-    b,
-  };
+  return { height, biome, water, r, g, b };
 }
 
-/**
- * Surface a person or object stands on: the flat village, the blended heightmap,
- * a path or bridge deck, and a registered building floor.
- */
 export function groundHeightAt(x: number, z: number): number {
   const sample = sampleLand(x, z);
   let height = sample.height;
   const dist = Math.hypot(x, z);
-  if (dist > VILLAGE_CORE - 6 && onRoute(x, z, sample.water ? 1.15 : 0.7)) {
-    height = sample.water ? Math.max(height, 0.53) : Math.max(height, sample.height + 0.08);
+  if (dist > VILLAGE_CORE - 6 && onDockPath(x, z, sample.water ? 1.2 : 1.6)) {
+    height = Math.max(height, sample.water ? 0.42 : sample.height + 0.06);
   }
   for (const floor of floors) {
     if (Math.hypot(x - floor.x, z - floor.z) <= floor.radius) height = Math.max(height, floor.y);
   }
   return height;
 }
+
+export function buildableLand(x: number, z: number, pad = 0): boolean {
+  const samples: number[] = [];
+  const offsets: [number, number][] = [
+    [0, 0],
+    [pad, 0],
+    [-pad, 0],
+    [0, pad],
+    [0, -pad],
+  ];
+  for (const [dx, dz] of offsets) {
+    const sample = sampleLand(x + dx, z + dz);
+    if (sample.water) return false;
+    if (Math.hypot(x + dx, z + dz) > coastRadius(x + dx, z + dz) - 6) return false;
+    samples.push(sample.height);
+  }
+  const high = Math.max(...samples);
+  const low = Math.min(...samples);
+  return high - low <= LAND_SLOPE;
+}
+
+export function nearestBuildable(x: number, z: number): { x: number; z: number } {
+  if (buildableLand(x, z, 0.6)) return { x: round1(x), z: round1(z) };
+  const limit = islandRadius();
+  for (let ring = 2; ring < limit; ring += 3) {
+    const steps = 12 + Math.floor(ring / 8);
+    for (let step = 0; step < steps; step += 1) {
+      const angle = (step / steps) * Math.PI * 2;
+      const px = x + Math.cos(angle) * ring;
+      const pz = z + Math.sin(angle) * ring;
+      if (buildableLand(px, pz, 0.6)) return { x: round1(px), z: round1(pz) };
+    }
+  }
+  return { x: 4, z: 2 };
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export type IslandZone = { id: string; name: string; x: number; z: number; note: string };
+
+/** Areas of the island. They describe the ground. They are not instructions. */
+export function islandZones(): IslandZone[] {
+  const lake = lakeCenter();
+  const hill = hillCenter();
+  const reach = islandRadius();
+  return [
+    { id: "village", name: "Village", x: 0, z: 0, note: "Flat ground at the centre, where the houses stand." },
+    {
+      id: "woodland-edge",
+      name: "Woodland edge",
+      x: round1(-reach * 0.22),
+      z: round1(reach * 0.28),
+      note: "Trees give way to open meadow.",
+    },
+    {
+      id: "lakeside",
+      name: "Lakeside",
+      x: round1(lake.x + lake.radius + 6),
+      z: round1(lake.z + 4),
+      note: "Open ground beside the lake.",
+    },
+    {
+      id: "hill",
+      name: "Hill shoulder",
+      x: round1(hill.x + 16),
+      z: round1(hill.z - 8),
+      note: "A gentle rise, short of the crest.",
+    },
+  ];
+}
+
+export type Presence = "home" | "leaving" | "away" | "returning";
+
+export type TravelReport = {
+  id: string;
+  placeId: string;
+  placeName: string;
+  poiId: string;
+  poiName: string;
+  tick: number;
+  text: string;
+  caption: string;
+  photoUrl: string | null;
+  pending: boolean;
+};
 
 export type LandJourney = {
   placeId: string;
@@ -268,6 +402,10 @@ export type LandView = {
   journey: LandJourney | null;
   log: LandLog[];
   claims: LandClaim[];
+  presence: Presence;
+  awayMinutes: number;
+  islandRadius: number;
+  reports: TravelReport[];
 };
 
 export function journeyPoint(journey: LandJourney): { x: number; z: number } {
@@ -278,15 +416,15 @@ export function journeyPoint(journey: LandJourney): { x: number; z: number } {
   };
 }
 
-export function cellsInRadius(x: number, z: number, radius: number): string[] {
+export function cellsInRadius(x: number, z: number, reach: number): string[] {
   const keys: string[] = [];
-  const reach = Math.ceil(radius / DISCOVERY_CELL) + 1;
+  const steps = Math.ceil(reach / DISCOVERY_CELL) + 1;
   const origin = cellOf(x, z);
-  for (let cz = origin.cz - reach; cz <= origin.cz + reach; cz += 1) {
-    for (let cx = origin.cx - reach; cx <= origin.cx + reach; cx += 1) {
+  for (let cz = origin.cz - steps; cz <= origin.cz + steps; cz += 1) {
+    for (let cx = origin.cx - steps; cx <= origin.cx + steps; cx += 1) {
       const px = (cx + 0.5) * DISCOVERY_CELL;
       const pz = (cz + 0.5) * DISCOVERY_CELL;
-      if (Math.hypot(px - x, pz - z) <= radius) keys.push(cellKey(cx, cz));
+      if (Math.hypot(px - x, pz - z) <= reach) keys.push(cellKey(cx, cz));
     }
   }
   return keys;

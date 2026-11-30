@@ -1,194 +1,228 @@
 import {
   VILLAGE_PLACE,
-  inVillage,
-  journeyPoint,
-  nearestPlaces,
+  dockPoint,
+  islandZones,
+  mintPlace,
   placeByQuery,
   pointOf,
-  sampleLand,
   travelTicks,
   type LandJourney,
+  type PlaceDef,
 } from "@pips/shared";
 import { broadcast } from "./hub.js";
 import { getSetting, setSetting } from "./db.js";
+import { buildableLand } from "@pips/shared";
+import { runtimeConfig } from "./runtimeConfig.js";
 import {
   addLog,
-  claimFor,
   clearJourney,
   currentJourney,
   landPosition,
   landView,
-  listClaims,
   noteVisit,
-  recordDiscovery,
-  revealAround,
-  saveClaim,
   savePlaceNote,
   setLandPosition,
   writeJourney,
 } from "./landStore.js";
-import { fileRequest } from "./requests.js";
+import { ensurePlace, listBible } from "./placeBible.js";
+import { saveReport } from "./reports.js";
 import type { ToolOutcome } from "./tools.js";
-
-const CLAIM_RADIUS = 18;
 
 function publish(): void {
   broadcast({ type: "land", land: landView() });
 }
 
-function here(): { x: number; z: number; placeId: string; energy: number } {
-  const journey = currentJourney();
-  if (journey?.status === "traveling") {
-    const point = journeyPoint(journey);
-    return { ...point, placeId: landPosition().placeId, energy: landPosition().energy };
-  }
-  return landPosition();
+export function isAway(): boolean {
+  const view = landView();
+  return view.presence === "away" || view.presence === "leaving";
 }
 
 function displayName(placeId: string): string {
   if (placeId === VILLAGE_PLACE) return "the village";
-  const place = placeByQuery(placeId);
-  const note = landView().names.find((item) => item.placeId === placeId)?.note;
+  const place = resolvePlace(placeId);
+  const note = landView().names.find((item) => item.placeId === place?.id)?.note;
   if (place && note) return `${place.name} (${note})`;
   return place?.name ?? placeId;
 }
 
+export function resolvePlace(value: string): PlaceDef | undefined {
+  const known = placeByQuery(value) ?? listBible().find((place) => place.id === value || place.name.toLowerCase() === value.trim().toLowerCase());
+  if (known) return known;
+  return undefined;
+}
+
 export function exploreBrief(): string {
-  const spot = here();
-  const sample = sampleLand(spot.x, spot.z);
+  const spot = landPosition();
   const journey = currentJourney();
-  const near = nearestPlaces(spot.x, spot.z, 3)
-    .map((place) => {
-      const distance = Math.round(Math.hypot(place.x - spot.x, place.z - spot.z));
-      const visited = landView().visited.some((visit) => visit.placeId === place.id);
-      return `${place.name}, ${distance} units${visited ? ", visited" : ""}`;
-    })
+  const away = isAway() || (journey !== null && journey.placeId !== VILLAGE_PLACE);
+  if (away) {
+    const place = resolvePlace(journey?.placeId || spot.placeId);
+    const points = place ? place.points.map((point) => `${point.name} (${point.id})`).join("; ") : "";
+    const walk = journey
+      ? `Trip: ${journey.status}, ${journey.ticksDone} of ${journey.ticksTotal} ticks.`
+      : "You are away from the island.";
+    return [
+      "You are off the island. Nothing you say about a place is checked. It is your account.",
+      walk,
+      place ? `${place.name}: ${place.description} Points of interest: ${points}.` : "",
+      "You can inspect, write diary entries and notes, and take_photo. return_home when you want the boat.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  const zones = islandZones()
+    .map((zone) => `${zone.name} near ${zone.x}, ${zone.z} (${zone.note})`)
     .join("; ");
-  const walk = journey
-    ? `Journey: ${journey.status} toward ${displayName(journey.placeId)}, ${journey.ticksDone} of ${journey.ticksTotal} ticks.`
-    : "No journey in progress.";
+  const dock = dockPoint();
+  const known = listBible()
+    .slice(0, 12)
+    .map((place) => place.name)
+    .join(", ");
   return [
-    `Where you are: ${displayName(spot.placeId)} at ${spot.x.toFixed(0)}, ${spot.z.toFixed(0)}, ${sample.biome}.`,
-    `Energy: ${Math.round(spot.energy)}.`,
-    walk,
-    `Nearby: ${near}.`,
+    "You are on your island. The houses are at the centre.",
+    `Areas of ground: ${zones}.`,
+    `A dock and a boat are on the coast near ${dock.x.toFixed(0)}, ${dock.z.toFixed(0)}.`,
+    `Places you can name for a boat trip: ${known}. A new name is kept and stays the same if you go again.`,
+    journey ? `Trip underway: ${journey.status} toward ${displayName(journey.placeId)}, ${journey.ticksDone} of ${journey.ticksTotal} ticks.` : "No trip underway.",
   ].join(" ");
+}
+
+function markAway(tick: number): void {
+  if (!getSetting("away_since_tick")) setSetting("away_since_tick", String(tick));
+  const start = Number(getSetting("away_since_tick"));
+  const minutes = Number.isFinite(start) ? Math.max(0, (tick - start) * runtimeConfig().tickIntervalMinutes) : 0;
+  setSetting("away_minutes", String(minutes));
 }
 
 export function advanceJourney(tick: number): void {
   const journey = currentJourney();
   const spot = landPosition();
+  if (getSetting("away_since_tick")) markAway(tick);
+  if (getSetting("return_pose") === "1") {
+    setSetting("return_pose", "0");
+    setSetting("away_since_tick", "");
+    setLandPosition(0, 0, VILLAGE_PLACE, Math.min(100, spot.energy + 20));
+    publish();
+    return;
+  }
   if (!journey || journey.status !== "traveling") {
-    const home = spot.placeId === VILLAGE_PLACE;
-    const energy = Math.min(100, spot.energy + (home ? 25 : 6));
+    const home = spot.placeId === VILLAGE_PLACE && getSetting("away_since_tick") === null;
+    const energy = Math.min(100, spot.energy + (home || spot.placeId === VILLAGE_PLACE ? 25 : 6));
     setLandPosition(spot.x, spot.z, spot.placeId, energy);
     publish();
     return;
   }
   const next: LandJourney = { ...journey, ticksDone: journey.ticksDone + 1 };
-  const point = journeyPoint(next);
-  revealAround(point.x, point.z);
   if (next.ticksDone >= next.ticksTotal) {
     next.status = "arrived";
     next.ticksDone = next.ticksTotal;
-    const arrived = journeyPoint(next);
-    if (next.placeId !== VILLAGE_PLACE) noteVisit(next.placeId, tick);
-    addLog(tick, next.placeId, `Arrived at ${displayName(next.placeId)}.`);
-    setLandPosition(arrived.x, arrived.z, next.placeId === VILLAGE_PLACE ? VILLAGE_PLACE : next.placeId, Math.max(0, spot.energy - 8));
+    if (next.placeId === VILLAGE_PLACE) {
+      const dock = dockPoint();
+      clearJourney();
+      setSetting("return_pose", "1");
+      setLandPosition(dock.x, dock.z, VILLAGE_PLACE, Math.min(100, spot.energy + 10));
+      addLog(tick, VILLAGE_PLACE, "Returned home. The boat is at the dock.");
+      publish();
+      return;
+    }
+    noteVisit(next.placeId, tick);
+    setLandPosition(next.toX, next.toZ, next.placeId, Math.max(0, spot.energy - 8));
     writeJourney(next, tick);
     publish();
     return;
   }
-  setLandPosition(point.x, point.z, spot.placeId, Math.max(0, spot.energy - 12));
+  setLandPosition(spot.x, spot.z, spot.placeId, Math.max(0, spot.energy - 6));
   writeJourney(next, tick);
   publish();
 }
 
 export function settleForSleep(tick: number): void {
   if (getSetting("stay_out") === "1") {
-    addLog(tick, landPosition().placeId, "Stayed out for the night.");
     publish();
+    void tick;
     return;
   }
-  const spot = here();
-  if (spot.placeId === VILLAGE_PLACE && Math.hypot(spot.x, spot.z) < 8) return;
+  const spot = landPosition();
+  if (spot.placeId === VILLAGE_PLACE && !currentJourney() && getSetting("return_pose") !== "1") return;
   clearJourney();
-  revealAround(0, 0, 30);
+  setSetting("return_pose", "0");
+  setSetting("away_since_tick", "");
   setLandPosition(0, 0, VILLAGE_PLACE, Math.min(100, landPosition().energy + 20));
-  addLog(tick, VILLAGE_PLACE, "Walked home to sleep.");
+  addLog(tick, VILLAGE_PLACE, "Returned home. The boat is at the dock.");
   publish();
 }
 
-export function canBuildAt(x: number, z: number, radius: number): boolean {
-  if (inVillage(x, z, radius)) return true;
-  return listClaims().some(
-    (claim) => claim.status === "approved" && Math.hypot(claim.x - x, claim.z - z) + radius <= claim.radius,
-  );
+export function canBuildAt(x: number, z: number, pad: number): boolean {
+  if (isAway() || landView().presence === "returning") return false;
+  return buildableLand(x, z, pad);
 }
 
-function startWalk(placeId: string, x: number, z: number, tick: number): string {
-  const spot = here();
-  const ticks = travelTicks(spot.x, spot.z, x, z);
+function startTrip(place: PlaceDef, tick: number): string {
+  const dock = dockPoint();
+  const ticks = travelTicks(dock.x, dock.z, place.x, place.z);
   const journey: LandJourney = {
-    placeId,
-    fromX: spot.x,
-    fromZ: spot.z,
-    toX: x,
-    toZ: z,
+    placeId: place.id,
+    fromX: dock.x,
+    fromZ: dock.z,
+    toX: place.x,
+    toZ: place.z,
     ticksTotal: ticks,
     ticksDone: 0,
     status: "traveling",
   };
   writeJourney(journey, tick);
-  revealAround(spot.x, spot.z);
-  addLog(tick, placeId, `Set out for ${displayName(placeId)}. ${ticks} tick${ticks === 1 ? "" : "s"}.`);
-  setLandPosition(spot.x, spot.z, spot.placeId, spot.energy);
+  markAway(tick);
+  setLandPosition(dock.x, dock.z, place.id, landPosition().energy);
+  addLog(tick, place.id, `Left by boat for ${place.name}.`);
   publish();
-  return `Walking to ${displayName(placeId)}. The way is about ${ticks} tick${ticks === 1 ? "" : "s"} at this distance. You can travel_to somewhere else to stop along the way, or return_home.`;
+  return `You walk to the dock and leave by boat for ${place.name}. The trip is about ${ticks} tick${ticks === 1 ? "" : "s"}. You can return_home at any point. What you report from there is your own account.`;
 }
 
 export function lookAround(): ToolOutcome {
-  const spot = here();
-  const sample = sampleLand(spot.x, spot.z);
-  const place = placeByQuery(spot.placeId);
-  const atPlace = place && Math.hypot(place.x - spot.x, place.z - spot.z) < place.radius + 6;
-  const points = atPlace && place ? place.points.map((point) => `${point.name} (${point.id})`).join("; ") : "";
-  const lines = [
-    exploreBrief(),
-    `Ground: ${sample.biome}${sample.water ? ", water" : ""}.`,
-  ];
-  if (place && atPlace) lines.push(`${place.description} Points of interest: ${points}.`);
-  return { result: lines.join(" "), kind: null };
+  return { result: exploreBrief(), kind: null };
 }
 
 export function travelTo(args: Record<string, unknown>, tick: number): ToolOutcome {
   const raw = typeof args.place === "string" ? args.place : "";
   if (raw.trim().toLowerCase() === "village" || raw.trim().toLowerCase() === "home") return returnHome(tick);
-  const place = placeByQuery(raw);
-  if (!place) {
-    const names = nearestPlaces(here().x, here().z, 4)
-      .map((item) => item.name)
-      .join(", ");
-    return { result: `Name a place you can see or have heard of. Nearby: ${names}.`, kind: null };
-  }
-  return { result: startWalk(place.id, place.x, place.z, tick), kind: null };
+  if (!raw.trim()) return { result: "Name a place.", kind: null };
+  const place = resolvePlace(raw) ?? ensurePlace(mintPlace(raw));
+  return { result: startTrip(place, tick), kind: null };
 }
 
 export function returnHome(tick: number): ToolOutcome {
-  const spot = here();
-  if (spot.placeId === VILLAGE_PLACE && Math.hypot(spot.x, spot.z) < 6 && !currentJourney()) {
-    return { result: "You are already in the village.", kind: null };
+  const spot = landPosition();
+  const journey = currentJourney();
+  if (spot.placeId === VILLAGE_PLACE && !journey && getSetting("return_pose") !== "1" && !getSetting("away_since_tick")) {
+    return { result: "You are already on the island.", kind: null };
   }
-  return { result: startWalk(VILLAGE_PLACE, 0, 0, tick), kind: null };
+  const from = journey ?? { toX: spot.x, toZ: spot.z };
+  const dock = dockPoint();
+  const ticks = travelTicks(from.toX, from.toZ, dock.x, dock.z);
+  const home: LandJourney = {
+    placeId: VILLAGE_PLACE,
+    fromX: from.toX,
+    fromZ: from.toZ,
+    toX: dock.x,
+    toZ: dock.z,
+    ticksTotal: ticks,
+    ticksDone: 0,
+    status: "traveling",
+  };
+  writeJourney(home, tick);
+  setLandPosition(spot.x, spot.z, spot.placeId === VILLAGE_PLACE ? VILLAGE_PLACE : spot.placeId, spot.energy);
+  publish();
+  return { result: `The boat turns for home. About ${ticks} tick${ticks === 1 ? "" : "s"}, then you walk up from the dock.`, kind: null };
 }
 
 export function inspectPoi(args: Record<string, unknown>, tick: number): ToolOutcome {
-  const spot = here();
-  const place = placeByQuery(typeof args.place === "string" ? args.place : spot.placeId);
+  const journey = currentJourney();
+  const spot = landPosition();
+  const place = resolvePlace(typeof args.place === "string" ? args.place : journey?.placeId || spot.placeId);
   if (!place) return { result: "Say which place, and which point of interest.", kind: null };
-  if (Math.hypot(place.x - spot.x, place.z - spot.z) > place.radius + 8) {
-    return { result: `You are not at ${place.name} yet.`, kind: null };
-  }
+  const there = journey?.status === "arrived" && journey.placeId === place.id;
+  const staying = !journey && spot.placeId === place.id;
+  if (!there && !staying) return { result: `You are not at ${place.name} yet.`, kind: null };
   const poi = pointOf(place, typeof args.poi === "string" ? args.poi : "");
   if (!poi) {
     return {
@@ -196,60 +230,39 @@ export function inspectPoi(args: Record<string, unknown>, tick: number): ToolOut
       kind: null,
     };
   }
-  const fresh = recordDiscovery(place.id, poi.id, tick);
-  revealAround(place.x, place.z, place.radius);
-  if (fresh) addLog(tick, place.id, `Looked at ${poi.name}.`);
+  saveReport({
+    placeId: place.id,
+    placeName: place.name,
+    poiId: poi.id,
+    poiName: poi.name,
+    tick,
+    text: poi.description,
+    caption: poi.name,
+    creationId: null,
+    pending: false,
+  });
   publish();
   return {
-    result: `${poi.name} at ${place.name}. ${poi.description}${fresh ? " Noted as a discovery." : " You have looked at this before."}`,
+    result: `${poi.name} at ${place.name}. ${poi.description} Stored as your account, labelled According to Pip.`,
     kind: null,
   };
 }
 
 export function namePlace(args: Record<string, unknown>, tick: number): ToolOutcome {
-  const place = placeByQuery(typeof args.place === "string" ? args.place : "");
+  const place = resolvePlace(typeof args.place === "string" ? args.place : "");
   const note = typeof args.note === "string" ? args.note.trim() : "";
   if (!place) return { result: "Name a place you have been to.", kind: null };
   if (!note) return { result: "Give the note you want to keep for that place.", kind: null };
   const visited = landView().visited.some((visit) => visit.placeId === place.id);
   if (!visited) return { result: `You have not arrived at ${place.name} yet.`, kind: null };
   savePlaceNote(place.id, note);
-  addLog(tick, place.id, `Named it: ${note.slice(0, 80)}.`);
   publish();
+  void tick;
   return { result: `${place.name} now carries your note: ${note.slice(0, 80)}.`, kind: null };
 }
 
 export function stayOut(tick: number): ToolOutcome {
   setSetting("stay_out", "1");
   void tick;
-  return { result: "You will stay where you are when the day ends, instead of being walked home.", kind: null };
+  return { result: "You will stay where you are when the day ends, instead of being brought home.", kind: null };
 }
-
-export function claimSite(args: Record<string, unknown>, tick: number): ToolOutcome {
-  const place = placeByQuery(typeof args.place === "string" ? args.place : "");
-  const reason = typeof args.reason === "string" ? args.reason.trim() : "";
-  if (!place) return { result: "Name the place where you want a building site.", kind: null };
-  if (reason.length < 3) return { result: "Give your own reason for the claim.", kind: null };
-  const existing = claimFor(place.id);
-  if (existing?.status === "approved") return { result: `${place.name} is already a place you can build.`, kind: null };
-  if (existing?.status === "pending") return { result: `A claim for ${place.name} is already waiting.`, kind: null };
-  const filed = fileRequest({
-    tick,
-    title: `A building site at ${place.name}`,
-    body: reason.slice(0, 500),
-    kind: "claim",
-    target: place.id,
-  });
-  if (!filed.ok) return { result: filed.result, kind: null };
-  saveClaim({
-    placeId: place.id,
-    status: "pending",
-    x: place.x,
-    z: place.z,
-    radius: CLAIM_RADIUS,
-    requestId: filed.id,
-  });
-  publish();
-  return { result: filed.result, kind: "request" };
-}
-

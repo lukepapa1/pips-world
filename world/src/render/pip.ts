@@ -10,6 +10,7 @@ export type Pip = {
   placeAt(point: THREE.Vector3, face: THREE.Vector3): void;
   walkTo(point: THREE.Vector3, face: THREE.Vector3, via?: THREE.Vector3[]): void;
   setPaused(paused: boolean): void;
+  setVisible(visible: boolean): void;
   setChatting(chatting: boolean): void;
   aim(point: THREE.Vector3): void;
   setBubble(text: string | null): void;
@@ -322,6 +323,9 @@ export function createPip(): Pip {
     },
     setPaused(next) {
       paused = next;
+    },
+    setVisible(next: boolean) {
+      root.visible = next;
     },
     setChatting(next) {
       chatting = next;

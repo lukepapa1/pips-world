@@ -1,5 +1,5 @@
 import { isBlueprintName, validateBlueprint, type BlueprintSpec } from "./blueprint.js";
-import { WORLD_HALF } from "./land.js";
+import { islandRadius } from "./land.js";
 
 const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
 const DAY_PERIODS = ["dawn", "morning", "afternoon", "dusk", "night"] as const;
@@ -21,7 +21,9 @@ export const MAX_PROPOSED_BLUEPRINTS = 4;
 export const WORK_CAP = 40;
 export const NEAR_STATION = 2.5;
 
-const LOCATION_LIMIT = WORLD_HALF - 2;
+function locationLimit(): number {
+  return islandRadius() - 2;
+}
 
 export const MECHANIC_ICONS = [
   "leaf",
@@ -603,9 +605,10 @@ function pointAt(value: unknown, where: string): { point: MechanicPoint } | { er
   if ("error" in row) return row;
   const extra = onlyKeys(row.row, POINT_KEYS, where);
   if (extra) return { error: extra };
-  const x = numberAt(row.row.x, `${where}.x`, -LOCATION_LIMIT, LOCATION_LIMIT);
+  const limit = locationLimit();
+  const x = numberAt(row.row.x, `${where}.x`, -limit, limit);
   if ("error" in x) return x;
-  const z = numberAt(row.row.z, `${where}.z`, -LOCATION_LIMIT, LOCATION_LIMIT);
+  const z = numberAt(row.row.z, `${where}.z`, -limit, limit);
   if ("error" in z) return z;
   return { point: { x: x.value, z: z.value } };
 }

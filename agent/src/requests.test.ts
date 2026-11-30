@@ -50,7 +50,7 @@ test("a decision is delivered once, and a waiting request does not get re-filed"
     const nudge = growth.growthContext(false);
     assert.equal(nudge.includes("Wish waiting"), false);
     assert.equal(nudge.includes("string resonator"), false);
-    assert.match(nudge, /Walk somewhere in the world beyond the village/);
+    assert.match(nudge, /Stay with something already on the island/);
     assert.ok((nudge.match(/^- /gm) ?? []).length >= 3);
 
     const older = new Database(sqliteFile());
@@ -64,8 +64,8 @@ test("a decision is delivered once, and a waiting request does not get re-filed"
     assert.equal(db.tickContextDecisions(4)[0], bell.id);
 
     const filed = await tools.executeTool(
-      "claim_site",
-      { place: "Meadow Farm", reason: "A shed for the drying herbs.", blocks: "a bench out there", while_waiting: "Draw the bench." },
+      "request",
+      { item: "A coil of rope", reason: "For the dock.", estimated_cost: 0, link: "", blocks: "a bench", while_waiting: "Draw the bench." },
       5,
       flags,
     );
@@ -77,7 +77,7 @@ test("a decision is delivered once, and a waiting request does not get re-filed"
     assert.equal(event?.kind, "request_decided");
     if (event?.kind === "request_decided") {
       assert.equal(event.payload.note, "Yes, go ahead");
-      assert.match(event.payload.effect, /open/);
+      assert.match(event.payload.effect, /agreed|Nothing else/);
     }
     const answers = requests.takeAnswers(6);
     assert.deepEqual(answers.ids, [expansion.id]);

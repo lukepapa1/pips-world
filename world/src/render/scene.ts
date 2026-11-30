@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MOUSE, TOUCH } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { STARTER_BLUEPRINTS, clampToWorld, fromTemplate, groundHeightAt, seatPlacement, setGroundFloors, type BlueprintRecord, type BuildingId, type Pictogram } from "@pips/shared";
+import { STARTER_BLUEPRINTS, clampToWorld, dockPoint, fromTemplate, groundHeightAt, seatPlacement, setGroundFloors, type BlueprintRecord, type BuildingId, type Pictogram } from "@pips/shared";
 import { makeBuildingMesh, setCutaway, setWindowsGlow } from "./buildingMesh";
 import type { ClientState } from "../state";
 import { getState } from "../state";
@@ -33,7 +33,7 @@ export function mountScene(
 ): SceneHandle {
   const scene = new THREE.Scene();
 
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 520);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
   camera.position.set(13, 15, 15);
 
   let quality = loadQuality();
@@ -802,15 +802,24 @@ export function mountScene(
           carryUntil = performance.now() + 4800;
         }
       }
-      if (state.placement === "none") return;
-      const away = Math.hypot(state.land.x, state.land.z) > 8 || (state.land.journey?.status === "traveling");
-      if (away) {
-        const point = new THREE.Vector3(state.land.x, groundHeightAt(state.land.x, state.land.z), state.land.z);
-        const face = point.clone().add(new THREE.Vector3(0, 0, 1));
+      const presence = state.land.presence ?? "home";
+      village.setAway(presence === "away" || presence === "leaving");
+      if (presence === "away") {
+        pip.setVisible(false);
         goal = null;
-        settlePip(point, face, state.placement === "jump");
         return;
       }
+      pip.setVisible(true);
+      if (presence === "leaving" || presence === "returning") {
+        const dock = dockPoint();
+        const dockPoint3 = new THREE.Vector3(dock.x, groundHeightAt(dock.x, dock.z), dock.z);
+        const home = new THREE.Vector3(2, groundHeightAt(2, 2), 2);
+        goal = null;
+        if (presence === "leaving") settlePip(dockPoint3, dockPoint3.clone().add(new THREE.Vector3(1, 0, 0)), false);
+        else settlePip(home, home.clone().add(new THREE.Vector3(0, 0, 1)), false);
+        return;
+      }
+      if (state.placement === "none") return;
       if (state.wander) {
         const point = new THREE.Vector3(state.wander.x, groundHeightAt(state.wander.x, state.wander.z), state.wander.z);
         const face = new THREE.Vector3(state.wander.x, 0, state.wander.z + 1);

@@ -24,6 +24,7 @@ import {
   type WorldState,
   type MechanicView,
   isMechanicView,
+  configureIsland,
 } from "@pips/shared";
 
 export type Placement = "none" | "walk" | "jump";
@@ -81,7 +82,22 @@ let state: ClientState = {
   growth: null,
   creations: null,
   plots: [],
-  land: { x: 0, z: 0, placeId: "village", energy: 100, discovered: [], visited: [], names: [], journey: null, log: [], claims: [] },
+  land: {
+    x: 0,
+    z: 0,
+    placeId: "village",
+    energy: 100,
+    discovered: [],
+    visited: [],
+    names: [],
+    journey: null,
+    log: [],
+    claims: [],
+    presence: "home",
+    awayMinutes: 0,
+    islandRadius: 160,
+    reports: [],
+  },
   displays: [],
   wander: null,
   mechanics: { markers: [], inventory: [], stock: [] },
@@ -183,8 +199,17 @@ export function setPlots(plots: PlotRecord[]): void {
 }
 
 export function setLand(land: LandView): void {
-  const moved = land.x !== state.land.x || land.z !== state.land.z || land.placeId !== state.land.placeId;
-  commit({ ...state, land, placement: moved ? "walk" : "none" });
+  if (land.islandRadius) configureIsland(land.islandRadius);
+  const next = {
+    ...land,
+    presence: land.presence ?? "home",
+    awayMinutes: land.awayMinutes ?? 0,
+    reports: land.reports ?? [],
+    islandRadius: land.islandRadius || 160,
+  };
+  const moved = next.x !== state.land.x || next.z !== state.land.z || next.placeId !== state.land.placeId;
+  const placement = next.presence === "home" && moved ? "walk" : "none";
+  commit({ ...state, land: next, placement });
 }
 
 export function setWorldObjects(objects: WorldObject[]): void {
