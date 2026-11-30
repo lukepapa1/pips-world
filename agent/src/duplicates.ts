@@ -28,17 +28,17 @@ export function nearDuplicate(a: string, b: string): boolean {
 
 const DIARY_SIMILAR = 0.5;
 
+export function isStayNote(text: string): boolean {
+  const next = normalize(text);
+  if (!/\bstayed\b/.test(next)) return false;
+  return contentWords(next).length < 8;
+}
+
 export function diaryRepeats(text: string, earlier: string[]): boolean {
   const next = normalize(text);
   if (!next) return false;
   const priors = earlier.map((previous) => normalize(previous)).filter(Boolean);
-  if (/\bstayed\b/.test(next) && priors.some((previous) => /\bstayed\b/.test(previous))) return true;
-  const words = contentWords(next);
-  const hay = priors.join(" ");
-  if (words.length >= 8 && hay) {
-    const hits = words.filter((word) => hay.includes(word)).length;
-    if (hits / words.length >= 0.65) return true;
-  }
+  if (isStayNote(next) && priors.some((previous) => /\bstayed\b/.test(previous))) return true;
   return priors.some((previous) => previous === next || similarity(next, previous) >= DIARY_SIMILAR);
 }
 

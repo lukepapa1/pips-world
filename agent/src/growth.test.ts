@@ -174,14 +174,21 @@ test("a matching reading stays on the open study and a repeat does not add anoth
     assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.ticksDone, 0);
     const lesson =
       "A bowline holds a loop because the tail stays inside it. Pulling the standing part tightens the knot instead of opening it. I can show that on the fence.";
-    const noted = growth.noteStudyLesson(lesson);
+    const noted = growth.noteStudyLesson(lesson, "2026-12-01 10:00");
     assert.match(noted, /1 ticks noted/);
     assert.match(noted, /half hour/);
     const sameSlot = growth.noteStudyLesson(
       "Tomorrow I will use a short spare rope from the workshop shelf and practise the loop on the fence post by the path.",
+      "2026-12-01 10:00",
     );
     assert.match(sameSlot, /1 ticks noted/);
     assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.ticksDone, 1);
+    const finished = growth.noteStudyLesson(
+      "The loop stays the same size under load, which is why it can hold a bucket without pulling tight around it.",
+      "2026-12-01 10:30",
+    );
+    assert.match(finished, /complete/);
+    assert.equal(db.listStudies().find((study) => study.topic === "bowline knot")?.status, "done");
   } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });

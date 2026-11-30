@@ -32,6 +32,9 @@ test("a similar diary entry is refused, including a reworded stay", () => {
   const restated =
     "The horizontal sundial for the southern hemisphere still has its gnomon pointing south, with hour lines running counterclockwise at our latitude.";
   assert.equal(diaryRepeats(restated, [taught]), true);
+  const nextPoint =
+    "The style height does not change the hour angles. Only the latitude sets the gnomon angle, so a taller gnomon still reads the same hours.";
+  assert.equal(diaryRepeats(nextPoint, [taught]), false);
   const fresh = "The gate hinge creaks when the wind comes off the lake, which I had not noticed yesterday.";
   assert.equal(diaryRepeats(fresh, [taught, first]), false);
 });
