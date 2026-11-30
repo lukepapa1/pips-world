@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import Database from "better-sqlite3";
 import { galleryPicks, type CreationView } from "@pips/shared";
 
 function view(id: string, status: CreationView["status"], updatedAt: string, favourite = false): CreationView {
@@ -120,6 +121,74 @@ test("a creation can gain a version, finish, and be archived without deleting it
     delete process.env.CREATIONS_PUBLIC;
     const { loadRuntimeConfig: restoreConfig } = await import("./runtimeConfig.js");
     restoreConfig();
+    db.closeDatabase();
+    fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.DATA_DIR;
+  }
+});
+
+test("an older creations table can gain the photo type while versions still point at it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-photo-migrate-"));
+  process.env.DATA_DIR = dir;
+  const file = path.join(dir, "pips.sqlite");
+  const older = new Database(file);
+  older.exec(`
+    CREATE TABLE creations (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic')),
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      pip_notes TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('draft', 'finished', 'published')),
+      season TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      favourite INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
+      inspired_by TEXT NOT NULL DEFAULT '',
+      diary_ids TEXT NOT NULL DEFAULT '[]',
+      domains TEXT NOT NULL DEFAULT '[]',
+      source_tick INTEGER
+    );
+    CREATE TABLE creation_versions (
+      creation_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      files_path TEXT NOT NULL,
+      thumbnail_path TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (creation_id, version),
+      FOREIGN KEY (creation_id) REFERENCES creations(id)
+    );
+    INSERT INTO creations (
+      id, type, title, description, pip_notes, status, season, created_at, updated_at
+    ) VALUES (
+      'sketch-1', 'art', 'Window', '', '', 'draft', 'spring', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO creation_versions (creation_id, version, files_path, created_at)
+      VALUES ('sketch-1', 1, 'creations/sketch-1/v1', '2026-01-01T00:00:00.000Z');
+  `);
+  older.close();
+  const db = await import("./db.js");
+  db.openDatabase();
+  try {
+    const live = db.sqlite();
+    const schema = live.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'creations'`).get() as {
+      sql: string;
+    };
+    assert.match(schema.sql, /'photo'/);
+    const creation = live.prepare(`SELECT id, type FROM creations WHERE id = 'sketch-1'`).get() as {
+      id: string;
+      type: string;
+    };
+    assert.equal(creation.type, "art");
+    const version = live.prepare(`SELECT creation_id, version FROM creation_versions WHERE creation_id = 'sketch-1'`).get() as {
+      creation_id: string;
+      version: number;
+    };
+    assert.equal(version.version, 1);
+    assert.equal(live.pragma("foreign_keys", { simple: true }), 1);
+    live.prepare(`INSERT INTO creations (id, type, title, description, pip_notes, status, season, created_at, updated_at) VALUES ('shot-1', 'photo', 'Reeds', '', '', 'draft', 'spring', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z')`).run();
+  } finally {
     db.closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });
     delete process.env.DATA_DIR;

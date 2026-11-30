@@ -675,33 +675,38 @@ function ensurePhotoCreationType(): void {
     | { sql: string }
     | undefined;
   if (!row || row.sql.includes("'photo'")) return;
-  const tx = db.transaction(() => {
-    db.pragma("foreign_keys = OFF");
-    db.exec(`
-      CREATE TABLE creations_next (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic', 'photo')),
-        title TEXT NOT NULL,
-        description TEXT NOT NULL,
-        pip_notes TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('draft', 'finished', 'published')),
-        season TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        favourite INTEGER NOT NULL DEFAULT 0,
-        archived INTEGER NOT NULL DEFAULT 0,
-        inspired_by TEXT NOT NULL DEFAULT '',
-        diary_ids TEXT NOT NULL DEFAULT '[]',
-        domains TEXT NOT NULL DEFAULT '[]',
-        source_tick INTEGER
-      );
-      INSERT INTO creations_next SELECT id, type, title, description, pip_notes, status, season, created_at, updated_at, favourite, archived, inspired_by, diary_ids, domains, source_tick FROM creations;
-      DROP TABLE creations;
-      ALTER TABLE creations_next RENAME TO creations;
-    `);
+  // PRAGMA foreign_keys is ignored inside a transaction. creation_versions
+  // references creations, so the drop has to happen with foreign keys already off.
+  db.pragma("foreign_keys = OFF");
+  try {
+    const tx = db.transaction(() => {
+      db.exec(`
+        CREATE TABLE creations_next (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL CHECK (type IN ('art', 'writing', 'design', 'game', 'site', 'mechanic', 'photo')),
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          pip_notes TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('draft', 'finished', 'published')),
+          season TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          favourite INTEGER NOT NULL DEFAULT 0,
+          archived INTEGER NOT NULL DEFAULT 0,
+          inspired_by TEXT NOT NULL DEFAULT '',
+          diary_ids TEXT NOT NULL DEFAULT '[]',
+          domains TEXT NOT NULL DEFAULT '[]',
+          source_tick INTEGER
+        );
+        INSERT INTO creations_next SELECT id, type, title, description, pip_notes, status, season, created_at, updated_at, favourite, archived, inspired_by, diary_ids, domains, source_tick FROM creations;
+        DROP TABLE creations;
+        ALTER TABLE creations_next RENAME TO creations;
+      `);
+    });
+    tx();
+  } finally {
     db.pragma("foreign_keys = ON");
-  });
-  tx();
+  }
 }
 
 function widenEventKinds(): void {
