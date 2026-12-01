@@ -13,6 +13,8 @@ import { startScheduler, stopScheduler } from "./schedule.js";
 import { startServer } from "./server.js";
 import { startSeasonClock, stopSeasonClock } from "./season.js";
 import { startSimulator, stopSimulator } from "./simulator.js";
+import { readMemory, writeMemory } from "./memory.js";
+import { readIdentitySeed } from "./reset.js";
 import { initTickFromDb } from "./tickState.js";
 import { startTraitsClock, stopTraitsClock } from "./traits.js";
 
@@ -30,6 +32,10 @@ if (process.env.NODE_ENV === "production" && !fs.existsSync(path.join(worldDistD
 }
 
 ensureDataDirs();
+if (!readMemory("identity.md").trim()) {
+  writeMemory("identity.md", readIdentitySeed());
+  console.log("Identity file was empty. Wrote the starting line.");
+}
 openDatabase();
 fs.writeFileSync(serverPidFile(), `${process.pid}\n`);
 rebuildThumbnails();
