@@ -106,7 +106,8 @@ export function decideTick(
   const rounds = share >= 1 ? Math.min(config.tickMaxRounds, share) : 0;
   const reduced = rounds < config.tickMaxRounds;
   const contextTokens = reduced ? Math.max(600, Math.floor(config.contextTokenBudget / 2)) : config.contextTokenBudget;
-  const callShare = rounds === 0 ? 0 : rounds + 1;
+  // Two calls past the rounds: the daily photo, and the diary if it was not written in the rounds.
+  const callShare = rounds === 0 ? 0 : rounds + 2;
   return { ...base, action: "run", slotsLeft, callShare, rounds, contextTokens, reduced };
 }
 
@@ -357,7 +358,7 @@ function studyProgress(study: StudyRow): string {
     return `Study ${study.id} is complete: ${study.ticksDone} of ${study.plannedTicks} ticks.`;
   }
   const left = study.plannedTicks - study.ticksDone;
-  return `Study ${study.id} noted this half hour. ${study.ticksDone} ticks noted, ${left} of the plan still unused.`;
+  return `Study ${study.id} noted this tick. ${study.ticksDone} ticks noted, ${left} of the plan still unused.`;
 }
 
 function alreadyFiled(notes: string, excerpt: string): boolean {
@@ -375,7 +376,7 @@ function fileReading(study: StudyRow, excerpt: string): string | null {
   study.updatedAt = stamp;
   saveStudy(study);
   publishGrowth();
-  return `Kept the page on study ${study.id} (${study.topic}). Teach what you learned in the diary. That diary is this half hour's study tick.`;
+  return `Kept the page on study ${study.id} (${study.topic}). Teach what you learned in the diary. That diary is this tick's study tick.`;
 }
 
 export function noteStudyLesson(text: string, slot = currentSlotId()): string {
@@ -387,7 +388,7 @@ export function noteStudyLesson(text: string, slot = currentSlotId()): string {
   const study = named[0] ?? open[0];
   if (!study) return "";
   if (lessonNotedThisSlot(study.notes, slot)) {
-    return `Study ${study.id} already noted this half hour. ${study.ticksDone} ticks noted of ${study.plannedTicks}.`;
+    return `Study ${study.id} already noted this tick. ${study.ticksDone} ticks noted of ${study.plannedTicks}.`;
   }
   const stamp = new Date().toISOString();
   study.notes = study.notes ? `${study.notes}\n${stamp} ${slotMark(slot)} ${lesson}` : `${stamp} ${slotMark(slot)} ${lesson}`;
@@ -417,7 +418,7 @@ function latestLesson(notes: string): string {
   const line = notes
     .split("\n")
     .map((item) => lessonText(item.trim()))
-    .filter((item) => item && !item.startsWith("Reading ") && !item.startsWith("Ended ") && !item.startsWith("This half hour I worked on") && !isStayNote(item))
+    .filter((item) => item && !item.startsWith("Reading ") && !item.startsWith("Ended ") && !item.startsWith("This half hour I worked on") && !item.startsWith("This hour I worked on") && !isStayNote(item))
     .at(-1);
   return line ? clip(line, 380) : "";
 }
@@ -429,7 +430,7 @@ export function studyDiaryReport(): string {
     .map((study) => {
       const reading = latestReading(study.notes);
       const lesson = latestLesson(study.notes);
-      const parts = [`This half hour I worked on ${study.topic}.`];
+      const parts = [`This hour I worked on ${study.topic}.`];
       if (lesson) parts.push(`What I have learned: ${lesson}`);
       if (reading) parts.push(`The page I kept says: ${reading}`);
       if (!lesson && !reading) parts.push(`I have started on ${study.topic}, and I still have to write the point I learn.`);
@@ -461,7 +462,7 @@ export function openStudyLessonPrompt(): string {
   const topics = studies.map((study) => `${study.topic} (${study.ticksDone} of ${study.plannedTicks})`).join("; ");
   const page = studies.map((study) => latestReading(study.notes)).find(Boolean);
   const kept = page ? ` Page you kept: ${page}` : "";
-  return `Open study: ${topics}.${kept} The diary for this half hour must say what you did and teach what you learned, in your own words. Do not write only that you stayed. The study is complete when the planned ticks are filled.`;
+  return `Open study: ${topics}.${kept} The diary for this tick must say what you did and teach what you learned, in your own words. Do not write only that you stayed. The study is complete when the planned ticks are filled.`;
 }
 
 function catchUpStudyReadings(): void {
@@ -570,7 +571,7 @@ export function growthContext(morning: boolean): string {
   const lines: string[] = [];
   const decision = currentDecision();
   lines.push(`Model calls used today: ${callsToday()} of ${caps().calls}.`);
-  lines.push(`A study tick is this half hour, about ${tickInterval()} minutes. It is noted when the diary teaches something new.`);
+  lines.push(`A study tick is this tick, about ${tickInterval()} minutes. It is noted when the diary teaches something new.`);
   const waiting = waitingLines();
   if (waiting.length > 0) {
     lines.push("Unfinished or waiting:");
@@ -587,7 +588,7 @@ export function growthContext(morning: boolean): string {
     for (const study of studies.filter((row) => !isParked(row.topic))) {
       const learned = study.notes ? clip(study.notes, 800) : "Nothing written down yet.";
       lines.push(
-        `- ${study.id}: ${study.topic}. Why: ${study.why}. On the study: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}. The diary teaches the new point. That is this half hour's tick.`,
+        `- ${study.id}: ${study.topic}. Why: ${study.why}. On the study: ${learned} Ticks noted ${study.ticksDone} of ${study.plannedTicks}. The diary teaches the new point. That is this tick.`,
       );
     }
     const related = notesMatchingTopics(studies.map((study) => study.topic)).slice(0, 3);

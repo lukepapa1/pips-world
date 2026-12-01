@@ -321,6 +321,9 @@ async function request(
             }
           : {}),
         max_tokens: maxTokens,
+        ...(provider.baseURL.includes("googleapis.com")
+          ? { reasoning_effort: reasoningEffort(provider.model, purpose) }
+          : {}),
       });
       const usage = response.usage;
       const input = usage?.prompt_tokens ?? 0;
@@ -419,7 +422,7 @@ export async function speak(
       if (text) return text;
       const reason = choice?.finish_reason ?? "none";
       console.warn(`LLM ${provider.name} returned no reply text (finish ${reason}, max_tokens ${limit}).`);
-      if (attempt === 0) {
+      if (attempt === 0 && reason === "length") {
         limit = Math.max(limit * 2, 4096);
         continue;
       }
@@ -501,7 +504,16 @@ export class Chat {
   async turn(specs: ToolSpec[], meter: Meter, force?: string, maxTokens = 1200, purpose: CallPurpose = "tick"): Promise<Turn> {
     const first = await request(this.messages, specs, meter, this.model, purpose, force, maxTokens);
     this.pushAssistant(first.message);
+    this.dropSeenImages();
     return first.turn;
+  }
+
+  private dropSeenImages(): void {
+    for (const message of this.messages) {
+      if (message.role !== "user" || !Array.isArray(message.content)) continue;
+      const kept = message.content.filter((part) => part.type !== "image_url");
+      message.content = kept.length > 0 ? kept : "The image was already seen.";
+    }
   }
 
   private pushAssistant(message: ChatCompletionMessage | undefined): void {

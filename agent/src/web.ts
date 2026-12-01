@@ -14,7 +14,7 @@ export type FetchedImage = {
 
 const READ_BYTES = 1_500_000;
 const IMAGE_BYTES_DEFAULT = 5_000_000;
-const WORD_CAP_DEFAULT = 6_000;
+const WORD_CAP_DEFAULT = 900;
 const TIMEOUT_DEFAULT = 10_000;
 const MAX_REDIRECTS = 4;
 

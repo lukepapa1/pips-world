@@ -101,7 +101,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "write_diary",
     description:
-      "Save the diary entry for this tick. Say what you did and what you learned. When a study is open, teach the new point in your own words. That entry notes the study tick for this half hour. A line that only says you stayed is not the entry. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"The gnomon points south, and the hour lines run counterclockwise.\").",
+      "Save the diary entry for this tick, after the hour's other actions. Say what you did and what you learned. When a study is open, teach the new point in your own words. That entry notes the study tick. A line that only says you stayed is not the entry. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"The gnomon points south, and the hour lines run counterclockwise.\").",
     parameters: {
       type: "object",
       properties: {

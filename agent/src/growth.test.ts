@@ -46,7 +46,7 @@ test("27 November 2026 in Melbourne sleeps outside 07:00–23:00", () => {
   assert.equal(wake.action, "run");
   assert.equal(wake.morning, true);
   assert.equal(wake.slotsToday, 32);
-  assert.equal(wake.callShare, 4);
+  assert.equal(wake.callShare, 5);
   assert.equal(wake.rounds, 3);
   assert.equal(wake.reduced, false);
   assert.equal(decideTick(evening.hour, evening.minute, 30, 7, 23, 0, 500).action, "run");
@@ -70,8 +70,8 @@ test("a tight budget shrinks the tick instead of skipping the diary", () => {
   assert.equal(later.action, "run");
   assert.equal(later.rounds, 2);
   assert.equal(later.reduced, true);
-  assert.equal(later.callShare, 3);
-  assert.equal(decideTick(7, 0, 30, 7, 23, 0, 500).callShare, 4);
+  assert.equal(later.callShare, 4);
+  assert.equal(decideTick(7, 0, 30, 7, 23, 0, 500).callShare, 5);
 });
 
 test("tick context keeps the latest diary and drops empty sections", () => {
@@ -215,7 +215,7 @@ test("a matching reading stays on the open study and a repeat does not add anoth
       "A bowline holds a loop because the tail stays inside it. Pulling the standing part tightens the knot instead of opening it. I can show that on the fence.";
     const noted = growth.noteStudyLesson(lesson, "2026-12-01 10:00");
     assert.match(noted, /1 ticks noted/);
-    assert.match(noted, /half hour/);
+    assert.match(noted, /this tick/);
     const sameSlot = growth.noteStudyLesson(
       "Tomorrow I will use a short spare rope from the workshop shelf and practise the loop on the fence post by the path.",
       "2026-12-01 10:00",
