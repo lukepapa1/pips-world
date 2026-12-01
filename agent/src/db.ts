@@ -1794,6 +1794,13 @@ export function insertChatSummary(sessionId: string, text: string): void {
   ).run(randomUUID(), sessionId, text, new Date().toISOString());
 }
 
+export function recentChatSummaries(limit: number): string[] {
+  const rows = db
+    .prepare(`SELECT text FROM chat_summaries ORDER BY created_at DESC LIMIT ?`)
+    .all(limit) as Array<{ text: string }>;
+  return rows.map((row) => row.text).reverse();
+}
+
 export function consumeUnseenChatSummaries(): string {
   const rows = db
     .prepare(
