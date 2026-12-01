@@ -1,7 +1,7 @@
 # Pip's World: project rules
 
 ## Vision
-Pip is a small autonomous character who lives in a 3D world. We do NOT script his mind, goals or skills. The model named by `LLM_MODEL` in `.env` is his mind. That is Gemini 3.1 Flash Lite (`gemini-3.1-flash-lite`). We build his body (tools), his life (a scheduled loop) and a window into it (the 3D world). His interests grow from what he browses, makes and reflects on. The human owner can watch everything and approves anything risky.
+Pip is a small autonomous character who lives in a 3D world. We do NOT script his mind, goals or skills. The model named by `LLM_MODEL` in `.env` is his mind. That is Gemini 4 Neon (`gemini-4-neon`). We build his body (tools), his life (a scheduled loop) and a window into it (the 3D world). His interests grow from what he browses, makes and reflects on. The human owner can watch everything and approves anything risky.
 
 ## Principles
 1. Never hard-code Pip's personality, interests or "what to learn next". Those emerge from his diary, journal and identity file.
@@ -13,7 +13,7 @@ Pip is a small autonomous character who lives in a 3D world. We do NOT script hi
 
 ## Architecture
 - /world: Three.js frontend. Pip lives on one bounded island (WORLD_RADIUS, default 160) with the village at the centre, meadow, woodland, a lake, a hill, a stream, a beach, and sea to the horizon. Home, Library, Workshop, Gallery, Mailbox stay. Subscribes to the event stream over WebSocket. Orbit and pinch zoom must work on mobile.
-- /agent: Node (TypeScript) server. The LLM provider is configured in .env (OpenAI-compatible API, tool calling). Model: `gemini-3.1-flash-lite`, from `LLM_MODEL`. A scheduler wakes Pip on the village clock. `TICK_INTERVAL_MINUTES` defaults to 30, so a tick runs at :00 and :30. Each wake is one tick. A day is the village clock and the day boundary, not a count of ticks.
+- /agent: Node (TypeScript) server. The LLM provider is configured in .env (OpenAI-compatible API, tool calling). Model: `gemini-4-neon`, from `LLM_MODEL`. A scheduler wakes Pip on the village clock. `TICK_INTERVAL_MINUTES` defaults to 30, so a tick runs at :00 and :30. Each wake is one tick. A day is the village clock and the day boundary, not a count of ticks.
 - /data: SQLite. Tables: events, diary, journal, requests, projects, world_objects, blueprints, digests, settings, plots, place_bible, reports. The place bible is hidden. Reports are Pip's own accounts, labelled "According to Pip", and are never shown as checked facts.
 - /memory: files Pip owns and rewrites himself: identity.md, interests.md, projects.md, journal/.
 - /published: static sites, games and art Pip makes, each with a public link shown in the world.
