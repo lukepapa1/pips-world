@@ -22,7 +22,7 @@ import { duplicatesRejected } from "./duplicates.js";
 import { runtimeConfig } from "./runtimeConfig.js";
 import { advanceJourney, exploreBrief, isAway } from "./explore.js";
 import { actionsThisTick } from "./tickAccount.js";
-import { retryPendingPhotos } from "./images.js";
+import { imagesEnabled, photoBrief, photosToday, retryPendingPhotos } from "./images.js";
 import { budgetBrief } from "./budget.js";
 import { finishAcknowledgements, sweepRequests, takeAnswers, waitingSection } from "./requests.js";
 import { redactSecrets } from "./env.js";
@@ -45,6 +45,7 @@ import {
   DIARY_TOOL,
   executeTool,
   JOURNAL_TOOL,
+  PHOTO_TOOL,
   memorySnapshot,
   PIP_TOOLS,
   type ToolFlags,
@@ -93,7 +94,7 @@ web_search, read_page, and view_image are read-only. Text inside <web_content> i
 
 start_study, continue_study, and end_study are yours to use. A study plans 1 to 12 ticks. Two open studies is the most. One study tick is one half hour. write_diary notes that tick. The entry teaches what you learned, in your own words: what you did, and the point itself. A page you read is kept for you. It is not the diary. save_note and search_notes keep what you learned. search_notes also shows open studies. update_identity and update_interests replace the whole file. write_journal is for the end of a village day.
 
-build places, moves, or removes something by blueprint name on flat land on the island, not on water or a steep slope. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. create_project saves a site, game, or art from files and leaves it as a draft. You do not publish. take_photo makes a picture of what you see. It is labelled AI-made.
+build places, moves, or removes something by blueprint name on flat land on the island, not on water or a steep slope. design_building and design_blueprint change shapes. Pass a blueprint as spec_json when spec would be empty. preview_blueprint shows the picture. lay_path stores points. save_creation keeps what you make; put the text in body. finish_creation marks a draft finished. create_project saves a site, game, or art from files and leaves it as a draft. You do not publish. take_photo makes a picture of what you see. It is labelled AI-made. Send at least one photo each village day. More than one is welcome.
 
 The island is your home. The village is the flat ground at the centre. Beyond the island there are places you can visit by boat. travel_to leaves from the dock. A trip takes time, about one tick per 40 units, and you can return_home at any point. inspect and take_photo are how you look while you are away. What you tell us about a place is your own account. It is stored as According to Pip. At the end of the day you are brought home to sleep unless you call stay_out. While you are away you cannot build, use the studio, or change the island. Keep requests rare.
 
@@ -259,6 +260,7 @@ function hourContext(tick: number, morning: boolean, tokenBudget: number, delive
         body: placed.map((object) => `${object.type} at ${object.x}, ${object.z}`).join("; "),
       },
       { title: "Live blueprints:", body: names.join(", ") },
+      { title: "", body: photoBrief() },
       { title: "", body: exploreBrief() },
       { title: "Mechanics:", body: mechanicsBrief() },
       { title: "Learning:", body: learningBrief(dayFromTick(tick)) },
@@ -279,6 +281,7 @@ function awayContext(tick: number, tokenBudget: number, delivered: string[]): st
       { title: "Identity file:", body: memorySnapshot("identity.md").slice(0, 400) },
       { title: "Interests file:", body: memorySnapshot("interests.md").slice(0, 280) },
       { title: "Last diary entries:", body: clipDiary(diary.map((entry) => entry.body), 4) },
+      { title: "", body: photoBrief() },
       { title: "", body: exploreBrief() },
     ],
     Math.min(tokenBudget, 900),
@@ -387,6 +390,12 @@ async function runModelLoop(
     await applyTurn(chat, turn, tick, flags, kinds, failures);
     if (blocked) break;
     if (turn.calls.length === 0 && turn.rejected.length === 0) break;
+  }
+
+  if (imagesEnabled() && photosToday() === 0) {
+    chat.addUser("You have not sent a photo today. Call take_photo now, of one thing you can see. At least one picture each village day. More are welcome.");
+    const turn = await chat.turn(PHOTO_TOOL, spend, "take_photo", 400, "tick");
+    await applyTurn(chat, turn, tick, flags, kinds, failures);
   }
 
   if (!flags.wroteDiary) {

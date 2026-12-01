@@ -440,7 +440,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "take_photo",
     description:
-      "Make a picture of what you see. subject is what is in the frame. place is where you are. caption is your line for the postcard. Example: take_photo(subject=\"the reed bed in the afternoon\", place=\"Mirror Lake\", caption=\"The reeds were taller than me.\").",
+      "Make a picture of what you see. Send at least one each village day. More are welcome. subject is what is in the frame. place is where you are. caption is your line for the postcard. Example: take_photo(subject=\"the reed bed in the afternoon\", place=\"Mirror Lake\", caption=\"The reeds were taller than me.\").",
     parameters: {
       type: "object",
       properties: {
@@ -755,6 +755,7 @@ export const PIP_TOOLS: ToolSpec[] = [
 
 export const DIARY_TOOL = PIP_TOOLS.filter((tool) => tool.name === "write_diary");
 export const JOURNAL_TOOL = PIP_TOOLS.filter((tool) => tool.name === "write_journal");
+export const PHOTO_TOOL = PIP_TOOLS.filter((tool) => tool.name === "take_photo");
 
 export type ToolFlags = {
   wroteDiary: boolean;

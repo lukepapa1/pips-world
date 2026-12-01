@@ -41,6 +41,8 @@ test("a fake photo is stored as Pip's account and a failure stays pending", asyn
       flags,
     );
     assert.match(blocked.result, /will not make|cannot contain/);
+    const imagesEarly = await import("./images.js");
+    assert.match(imagesEarly.photoBrief(), /at least one/);
     const made = await tools.executeTool(
       "take_photo",
       { subject: "reeds at the water", place: "Mirror Lake", caption: "The reeds were taller than me." },
@@ -48,6 +50,8 @@ test("a fake photo is stored as Pip's account and a failure stays pending", asyn
       flags,
     );
     assert.match(made.result, /Photo saved/);
+    assert.match(imagesEarly.photoBrief(), /Photos sent today: 1/);
+    assert.match(imagesEarly.photoBrief(), /More are welcome/);
     assert.match(made.result, /According to Pip/);
     const rows = reports.listReports();
     assert.equal(rows.length, 1);

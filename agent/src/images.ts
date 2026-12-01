@@ -63,6 +63,13 @@ export function photosToday(): number {
   return usageCallsForDay(ownerDate(new Date())).filter((row) => row.purpose === "photo" && row.status.startsWith("ok")).length;
 }
 
+export function photoBrief(): string {
+  if (!imagesEnabled()) return "";
+  const count = photosToday();
+  if (count === 0) return "No photo sent today. Send at least one picture of what you can see. More than one is welcome.";
+  return `Photos sent today: ${count}. At least one is done. More are welcome.`;
+}
+
 export function photoSpendToday(): number {
   return Math.round(photosToday() * imageCostUsd() * 10000) / 10000;
 }
@@ -120,7 +127,10 @@ function publishLand(): void {
 }
 
 async function geminiImage(prompt: string): Promise<MadeImage> {
-  if (process.env.IMAGE_PROVIDER === "fake") return { file: imageFileFrom(TINY_PNG), error: null, limited: false };
+  if (process.env.IMAGE_PROVIDER === "fake") {
+    noteImageCall(0, "ok fake");
+    return { file: imageFileFrom(TINY_PNG), error: null, limited: false };
+  }
   const key = imageKey();
   if (!key) return { file: null, error: "No image key is configured.", limited: false };
   const base = (process.env.IMAGE_BASE_URL?.trim() || DEFAULT_BASE).replace(/\/$/, "");
