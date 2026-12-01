@@ -16,6 +16,7 @@ import {
   markNotesPrompted,
   noteTopicsSince,
   notesMatchingTopics,
+  recentDiary,
   recentNotes,
   recentRecall,
   saveStudy,
@@ -220,7 +221,21 @@ function clip(text: string, max: number): string {
   return `${trimmed.slice(0, max)}…`;
 }
 
+export type LifeStage = "arriving" | "noticing" | "further";
+
+export function lifeStage(): LifeStage {
+  const since = getSetting("arrived_at");
+  if (!since) return "further";
+  const diaries = recentDiary(20, since).length;
+  if (diaries < 3) return "arriving";
+  if (diaries < 8) return "noticing";
+  return "further";
+}
+
 export function startStudy(topic: unknown, why: unknown, planned: unknown): ToolOutcome {
+  if (lifeStage() === "arriving") {
+    return { result: "You are still arriving. Look around the village and write what you see before you start a study.", kind: null };
+  }
   const name = clean(topic, 80);
   const reason = clean(why, 400);
   if (!name) return { result: "A study needs a topic you choose.", kind: null };
@@ -255,6 +270,9 @@ export function startStudy(topic: unknown, why: unknown, planned: unknown): Tool
 }
 
 export function continueStudy(id: unknown, notes: unknown): ToolOutcome {
+  if (lifeStage() === "arriving") {
+    return { result: "You are still arriving. The study can wait until you have looked around and written what you see.", kind: null };
+  }
   const row = findActive(id);
   if (typeof row === "string") return { result: row, kind: null };
   const text = clean(notes, 2000);
@@ -537,6 +555,16 @@ function clean(value: unknown, max: number): string {
 }
 
 export function growthContext(morning: boolean): string {
+  const stage = lifeStage();
+  if (stage === "arriving") {
+    const waiting = waitingLines();
+    const lines = ["You are just arriving. Look at the village and write what you see. Searching and studies wait."];
+    if (waiting.length > 0) {
+      lines.push("Already open, and fine to leave for now:");
+      lines.push(...waiting);
+    }
+    return lines.join("\n");
+  }
   catchUpStudyReadings();
   const studies = listStudies().filter((study) => study.status === "active");
   const lines: string[] = [];
@@ -551,7 +579,11 @@ export function growthContext(morning: boolean): string {
   if (studies.length === 0) {
     lines.push("No study is open.");
   } else {
-    lines.push("Open studies. Suggested next step: continue from what you already learned, or end the study. The next step is yours.");
+    lines.push(
+      stage === "noticing"
+        ? "Open studies. You are beginning to learn. One short question from your diary is enough. Do not repeat a search."
+        : "Open studies. Suggested next step: continue from what you already learned, or end the study. The next step is yours.",
+    );
     for (const study of studies.filter((row) => !isParked(row.topic))) {
       const learned = study.notes ? clip(study.notes, 800) : "Nothing written down yet.";
       lines.push(
@@ -572,8 +604,12 @@ export function growthContext(morning: boolean): string {
   }
   const recent = recentTopics().filter((topic) => !isParked(topic));
   if (recent.length > 0) {
-    lines.push(`Topics from the last 24 hours: ${recent.join("; ")}.`);
-    lines.push("Go deeper on one of these, or try something you have not touched. Do not repeat a skim of the same topic.");
+    lines.push(`Topics you already touched: ${recent.join("; ")}.`);
+    lines.push(
+      stage === "noticing"
+        ? "Do not search these again. A new question has to be smaller and come from your diary."
+        : "Go further only on something you have already written about. Do not repeat the same search.",
+    );
   }
   return lines.join("\n");
 }

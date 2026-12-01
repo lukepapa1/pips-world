@@ -12,7 +12,7 @@ import { domainOf, formatSearch, openableUrl, readPage, viewImage, webContent, w
 import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
 import { actionsThisTick } from "./tickAccount.js";
-import { continueStudy, diaryEntry, diaryNudge, endStudy, keepStudyReading, noteStudyLesson, saveNote, searchNotes, startStudy } from "./growth.js";
+import { continueStudy, diaryEntry, diaryNudge, endStudy, keepStudyReading, lifeStage, noteStudyLesson, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { createProject } from "./publish.js";
 import { inspectPoi, isAway, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
@@ -905,6 +905,31 @@ export async function executeTool(
     "interact",
     "propose_expansion",
   ]);
+  const later = new Set([
+    "web_search",
+    "read_page",
+    "view_image",
+    "start_study",
+    "continue_study",
+    "set_goal",
+    "add_skill",
+    "update_skill_evidence",
+    "practice",
+    "write_check",
+    "teach",
+    "propose_mechanic",
+    "test_mechanic",
+    "create_project",
+    "design_blueprint",
+    "design_building",
+    "build",
+  ]);
+  if (lifeStage() === "arriving" && later.has(name)) {
+    return {
+      result: "You are still arriving. You know this tool, and it waits. Look around the village and write what you see first.",
+      kind: null,
+    };
+  }
   if (isAway() && awayBlocked.has(name)) {
     return {
       result: "You are away from the island, so this waits until you are home. You can inspect, write diary entries and notes, and take_photo.",

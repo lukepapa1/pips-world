@@ -3,7 +3,7 @@ import path from "node:path";
 import { authRequired } from "./auth.js";
 import { startChatWatch, stopChatWatch } from "./chat.js";
 import { rebuildThumbnails } from "./creations.js";
-import { closeDatabase, databasePath, openDatabase } from "./db.js";
+import { closeDatabase, databasePath, getSetting, openDatabase, setSetting } from "./db.js";
 import { applyOwnerTimezone } from "./clock.js";
 import { loadRuntimeConfig } from "./runtimeConfig.js";
 import { demoMode, ensureDataDirs, loadEnv, memoryDir, publishedDir, repoRoot, serverPidFile, worldDistDir } from "./env.js";
@@ -37,6 +37,10 @@ if (!readMemory("identity.md").trim()) {
   console.log("Identity file was empty. Wrote the starting line.");
 }
 openDatabase();
+if (!getSetting("arrived_at") && readMemory("identity.md").trim() === readIdentitySeed().trim()) {
+  setSetting("arrived_at", new Date().toISOString());
+  console.log("Arrival marked. The first notes stay with the village.");
+}
 fs.writeFileSync(serverPidFile(), `${process.pid}\n`);
 rebuildThumbnails();
 initTickFromDb();

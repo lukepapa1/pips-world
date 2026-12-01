@@ -234,3 +234,29 @@ test("a matching reading stays on the open study and a repeat does not add anoth
     delete process.env.DATA_DIR;
   }
 });
+
+test("while he is arriving he looks around before he searches or studies", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-arrive-"));
+  process.env.DATA_DIR = dir;
+  const db = await import("./db.js");
+  const growth = await import("./growth.js");
+  const tools = await import("./tools.js");
+  db.openDatabase();
+  try {
+    db.setSetting("arrived_at", new Date().toISOString());
+    assert.equal(growth.lifeStage(), "arriving");
+    assert.match(growth.growthContext(false), /just arriving/);
+    assert.match(growth.startStudy("music", "I want to know instruments.", 4).result, /still arriving/);
+    const flags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
+    const searched = await tools.executeTool("web_search", { query: "what is music" }, 1, flags);
+    assert.match(searched.result, /still arriving/);
+    db.saveEvents([db.makeEvent("diary", { entryId: "d1", body: "The path by the library is pale in the morning." }, 1)]);
+    db.saveEvents([db.makeEvent("diary", { entryId: "d2", body: "The workshop door is shut." }, 2)]);
+    db.saveEvents([db.makeEvent("diary", { entryId: "d3", body: "The mailbox flag is down." }, 3)]);
+    assert.equal(growth.lifeStage(), "noticing");
+  } finally {
+    db.closeDatabase();
+    fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.DATA_DIR;
+  }
+});
