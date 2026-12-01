@@ -361,6 +361,11 @@ async function request(
   throw new BusyError();
 }
 
+export function reasoningEffort(model: string, purpose: CallPurpose): "minimal" | "low" {
+  if ((purpose === "chat" || purpose === "summary") && !/gemini-4-/i.test(model)) return "minimal";
+  return "low";
+}
+
 export function assistantText(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
@@ -390,7 +395,6 @@ export async function speak(
   ];
   const google = provider.baseURL.includes("googleapis.com");
   let limit = google ? Math.max(maxTokens, purpose === "chat" ? 2048 : 1024) : maxTokens;
-  const effort = purpose === "chat" || purpose === "summary" ? "minimal" : "low";
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const attemptPurpose: CallPurpose = attempt === 0 ? purpose : "retry";
@@ -401,7 +405,7 @@ export async function speak(
         model: provider.model,
         messages: body,
         max_tokens: limit,
-        ...(google ? { reasoning_effort: effort } : {}),
+        ...(google ? { reasoning_effort: reasoningEffort(provider.model, purpose) } : {}),
       });
       const usage = response.usage;
       const input = usage?.prompt_tokens ?? 0;

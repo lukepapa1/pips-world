@@ -3,7 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { assistantText } from "./llm.js";
+import { assistantText, reasoningEffort } from "./llm.js";
+
+test("Gemini 4 Neon chat does not ask for a thinking level it rejects", () => {
+  assert.equal(reasoningEffort("gemini-4-neon", "chat"), "low");
+  assert.equal(reasoningEffort("gemini-3.1-flash-lite", "chat"), "minimal");
+});
 
 test("a Gemini reply can arrive as text parts", () => {
   assert.equal(assistantText("  Hello from the village. "), "Hello from the village.");
