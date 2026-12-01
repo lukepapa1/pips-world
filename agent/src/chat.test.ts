@@ -3,6 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { assistantText } from "./llm.js";
+
+test("a Gemini reply can arrive as text parts", () => {
+  assert.equal(assistantText("  Hello from the village. "), "Hello from the village.");
+  assert.equal(assistantText([{ type: "text", text: "The gnomon points south." }]), "The gnomon points south.");
+  assert.equal(assistantText(null), "");
+});
 
 test("chat keeps studies and earlier talks, and does not tell him to plead ignorance", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-chat-"));

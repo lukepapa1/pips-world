@@ -130,6 +130,36 @@ test("studies, notes, and the page-read cap", async () => {
   }
 });
 
+test("a stay note is saved as what the open study has learned", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-diary-"));
+  process.env.DATA_DIR = dir;
+  const db = await import("./db.js");
+  const growth = await import("./growth.js");
+  const tools = await import("./tools.js");
+  db.openDatabase();
+  try {
+    assert.match(growth.startStudy("southern sundials", "I want to read the hour lines.", 4).result, /is open/);
+    growth.keepStudyReading(
+      "southern sundials",
+      "The gnomon of a horizontal sundial in the southern hemisphere points south, and the hour lines run counterclockwise.",
+    );
+    const flags = { wroteDiary: false, wroteJournal: false, webCalls: 0, diaryAsked: false };
+    const asked = await tools.executeTool("write_diary", { text: "I stayed where I was." }, 4, flags);
+    assert.match(asked.result, /what you learned/);
+    assert.equal(flags.wroteDiary, false);
+    const saved = await tools.executeTool("write_diary", { text: "I stayed where I was." }, 4, flags);
+    assert.match(saved.result, /Diary saved/);
+    const body = db.listDiary()[0]?.body ?? "";
+    assert.match(body, /southern sundials/);
+    assert.match(body, /counterclockwise/);
+    assert.equal(body.includes("I stayed where I was"), false);
+  } finally {
+    db.closeDatabase();
+    fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.DATA_DIR;
+  }
+});
+
 test("a matching reading stays on the open study and a repeat does not add another tick", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-study-"));
   process.env.DATA_DIR = dir;
@@ -155,6 +185,15 @@ test("a matching reading stays on the open study and a repeat does not add anoth
     assert.ok(row);
     assert.equal(row.ticksDone, 0);
     assert.match(row.notes, /counterclockwise/);
+    const report = growth.studyDiaryReport();
+    assert.match(report, /worked on southern hemisphere horizontal sundials/);
+    assert.match(report, /counterclockwise/);
+    assert.equal(report.includes("I stayed where I was"), false);
+    assert.match(growth.diaryEntry("I stayed where I was.", ""), /gnomon/);
+    assert.match(
+      growth.diaryEntry("The gnomon points south, and the hour lines run counterclockwise from the noon line.", ""),
+      /^The gnomon points south/,
+    );
     const found = growth.searchNotes("sundials");
     assert.match(found.result, /Study/);
     assert.match(found.result, /counterclockwise/);

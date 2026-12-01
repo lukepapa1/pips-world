@@ -361,6 +361,19 @@ async function request(
   throw new BusyError();
 }
 
+export function assistantText(content: unknown): string {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && "text" in part && typeof part.text === "string") return part.text;
+      return "";
+    })
+    .join("")
+    .trim();
+}
+
 export async function speak(
   system: string,
   messages: Array<{ role: "user" | "assistant"; content: string }>,
@@ -375,6 +388,9 @@ export async function speak(
     { role: "system", content: system },
     ...messages,
   ];
+  const google = provider.baseURL.includes("googleapis.com");
+  let limit = google ? Math.max(maxTokens, purpose === "chat" ? 2048 : 1024) : maxTokens;
+  const effort = purpose === "chat" || purpose === "summary" ? "minimal" : "low";
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const attemptPurpose: CallPurpose = attempt === 0 ? purpose : "retry";
@@ -384,7 +400,8 @@ export async function speak(
       const response = await clientFor(provider).chat.completions.create({
         model: provider.model,
         messages: body,
-        max_tokens: maxTokens,
+        max_tokens: limit,
+        ...(google ? { reasoning_effort: effort } : {}),
       });
       const usage = response.usage;
       const input = usage?.prompt_tokens ?? 0;
@@ -393,7 +410,16 @@ export async function speak(
       if (tokens <= 0) tokens = Math.ceil(JSON.stringify(body).length / 4) + 32;
       meter.addTokens(tokens);
       noteCallResult(attemptPurpose, provider, input || tokens, output, started, "ok");
-      return response.choices[0]?.message?.content?.trim() ?? "";
+      const choice = response.choices[0];
+      const text = assistantText(choice?.message?.content);
+      if (text) return text;
+      const reason = choice?.finish_reason ?? "none";
+      console.warn(`LLM ${provider.name} returned no reply text (finish ${reason}, max_tokens ${limit}).`);
+      if (attempt === 0) {
+        limit = Math.max(limit * 2, 4096);
+        continue;
+      }
+      return "";
     } catch (error) {
       if (error instanceof CapError) throw error;
       if (!isRetryable(error)) {

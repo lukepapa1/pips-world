@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DateTime } from "luxon";
 import type { GrowthPace, GrowthSlot, GrowthView } from "@pips/shared";
 import { readClockConfig, type ClockConfig } from "./clock.js";
-import { nearDuplicate, noteDuplicate } from "./duplicates.js";
+import { isStayNote, nearDuplicate, noteDuplicate } from "./duplicates.js";
 import { hasWaiting, isParked } from "./requests.js";
 import {
   activeStudyCount,
@@ -381,11 +381,69 @@ export function noteStudyLesson(text: string, slot = currentSlotId()): string {
   return progress;
 }
 
+function lessonText(line: string): string {
+  return line.replace(/^\S+\s+slot:\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+/, "").trim();
+}
+
+function latestReading(notes: string): string {
+  const line = notes
+    .split("\n")
+    .map((item) => item.trim())
+    .filter((item) => item.startsWith("Reading "))
+    .at(-1);
+  if (!line) return "";
+  return clip(plainReading(line.replace(/^Reading\s+\S+:\s*/, "")), 380);
+}
+
+function latestLesson(notes: string): string {
+  const line = notes
+    .split("\n")
+    .map((item) => lessonText(item.trim()))
+    .filter((item) => item && !item.startsWith("Reading ") && !item.startsWith("Ended ") && !item.startsWith("This half hour I worked on") && !isStayNote(item))
+    .at(-1);
+  return line ? clip(line, 380) : "";
+}
+
+export function studyDiaryReport(): string {
+  const studies = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
+  if (studies.length === 0) return "";
+  return studies
+    .map((study) => {
+      const reading = latestReading(study.notes);
+      const lesson = latestLesson(study.notes);
+      const parts = [`This half hour I worked on ${study.topic}.`];
+      if (lesson) parts.push(`What I have learned: ${lesson}`);
+      if (reading) parts.push(`The page I kept says: ${reading}`);
+      if (!lesson && !reading) parts.push(`I have started on ${study.topic}, and I still have to write the point I learn.`);
+      return parts.join(" ");
+    })
+    .join(" ");
+}
+
+export function diaryNudge(): string {
+  const studies = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
+  if (studies.length === 0) return "";
+  const topics = studies.map((study) => study.topic).join("; ");
+  const page = studies.map((study) => latestReading(study.notes)).find(Boolean);
+  const kept = page ? ` Page you kept: ${page}` : "";
+  return `The diary has to say what you did and what you learned. Open study: ${topics}.${kept} Write a few sentences that teach the new point in your own words. Do not write only that you stayed.`;
+}
+
+export function diaryEntry(proposed: string, actions = ""): string {
+  if (!isStayNote(proposed)) return proposed;
+  const report = studyDiaryReport();
+  const doing = actions && !isStayNote(actions) && actions !== "I stayed where I was." ? actions : "";
+  const body = [doing, report].filter(Boolean).join(" ");
+  return body || proposed;
+}
+
 export function openStudyLessonPrompt(): string {
   const studies = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
   if (studies.length === 0) return "";
   const topics = studies.map((study) => `${study.topic} (${study.ticksDone} of ${study.plannedTicks})`).join("; ");
-  return `Open study: ${topics}. write_diary notes this half hour on the study. The study is complete when the planned ticks are filled.`;
+  const page = studies.map((study) => latestReading(study.notes)).find(Boolean);
+  const kept = page ? ` Page you kept: ${page}` : "";
+  return `Open study: ${topics}.${kept} The diary for this half hour must say what you did and teach what you learned, in your own words. Do not write only that you stayed. The study is complete when the planned ticks are filled.`;
 }
 
 function catchUpStudyReadings(): void {

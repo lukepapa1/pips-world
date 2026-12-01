@@ -158,11 +158,15 @@ export function chatContext(): string {
   ].join("\n");
 }
 
+const PLACEHOLDER_REPLY = new Set(["i'm here. say that once more.", "i don't know."]);
+
 function transcript(messages: ChatMessage[]): Array<{ role: "user" | "assistant"; content: string }> {
-  return messages.map((message) => ({
-    role: message.role === "owner" ? "user" : "assistant",
-    content: message.text,
-  }));
+  return messages
+    .filter((message) => message.role === "owner" || !PLACEHOLDER_REPLY.has(message.text.trim().toLowerCase()))
+    .map((message) => ({
+      role: message.role === "owner" ? "user" : "assistant",
+      content: message.text,
+    }));
 }
 
 export async function replyToChat(rawSession: unknown, text: string): Promise<ChatResult> {
@@ -193,7 +197,7 @@ export async function replyToChat(rawSession: unknown, text: string): Promise<Ch
 
   let answer = "";
   try {
-    answer = await speak(`${chatInstructions}\n\nMemories:\n${chatContext()}`, history, meter(), 500, undefined, "chat");
+    answer = await speak(`${chatInstructions}\n\nMemories:\n${chatContext()}`, history, meter(), 2048, undefined, "chat");
   } catch (error) {
     const message =
       error instanceof RateLimitError
@@ -211,7 +215,16 @@ export async function replyToChat(rawSession: unknown, text: string): Promise<Ch
     return { ok: false, status: 502, sessionId, messages: listChat(sessionId), message };
   }
 
-  if (!answer) answer = "I'm here. Say that once more.";
+  if (!answer) {
+    console.error(`Chat ${sessionId.slice(0, 8)} model returned no text.`);
+    return {
+      ok: false,
+      status: 502,
+      sessionId,
+      messages: listChat(sessionId),
+      message: "The reply did not come back.",
+    };
+  }
   insertChat(sessionId, "owner", trimmed);
   const pip = insertChat(sessionId, "pip", answer);
   noteChat();

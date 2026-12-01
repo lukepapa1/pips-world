@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BUILDING_NAMES, fromTemplate, isBuildingId, isBuildingTemplate, settleBuilding, villageBuilding, type BrowseTool, type BuildingBody, type WorldEvent } from "@pips/shared";
 import { lastMoveTarget, latestToolRaw, listDisplays, liveBlueprint, makeEvent, recallWithin, rememberIdentity, rememberRecall, saveDisplay, saveEvents } from "./db.js";
-import { noteDuplicate } from "./duplicates.js";
+import { isStayNote, noteDuplicate } from "./duplicates.js";
 import { acknowledgeDecision, fileRequest, myRequestsText } from "./requests.js";
 import { broadcast } from "./hub.js";
 import type { LookImage, ToolSpec } from "./llm.js";
@@ -11,7 +11,8 @@ import { noteRead, noteSearch, noteTool, readCap, readsLeft, searchCap, searches
 import { domainOf, formatSearch, openableUrl, readPage, viewImage, webContent, webSearch } from "./web.js";
 import { runBuild } from "./build.js";
 import { designBlueprint, layPath, previewBlueprint } from "./blueprints.js";
-import { continueStudy, endStudy, keepStudyReading, noteStudyLesson, saveNote, searchNotes, startStudy } from "./growth.js";
+import { actionsThisTick } from "./tickAccount.js";
+import { continueStudy, diaryEntry, diaryNudge, endStudy, keepStudyReading, noteStudyLesson, saveNote, searchNotes, startStudy } from "./growth.js";
 import { finishCreation, libraryView, listCreations, openCreation, saveCreation } from "./creations.js";
 import { createProject } from "./publish.js";
 import { inspectPoi, isAway, lookAround, namePlace, returnHome, stayOut, travelTo } from "./explore.js";
@@ -100,7 +101,7 @@ export const PIP_TOOLS: ToolSpec[] = [
   {
     name: "write_diary",
     description:
-      "Save the diary entry for this tick. When a study is open, teach what you learned, in your own words. That entry notes the study tick for this half hour. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"The gnomon points south, and the hour lines run counterclockwise.\").",
+      "Save the diary entry for this tick. Say what you did and what you learned. When a study is open, teach the new point in your own words. That entry notes the study tick for this half hour. A line that only says you stayed is not the entry. Optional fields you can fill in yourself: mood_word, happiness, curiosity, and energy. Leave them out when you do not want them. happiness, curiosity, and energy are whole numbers from 1 to 5. Example: write_diary(text=\"The gnomon points south, and the hour lines run counterclockwise.\").",
     parameters: {
       type: "object",
       properties: {
@@ -1251,13 +1252,19 @@ function optionalWord(value: unknown): string | null {
 function writeDiary(args: Record<string, unknown>, tick: number, flags: ToolFlags): ToolOutcome {
   const parsed = textOf(args, TEXT_MAX);
   if ("error" in parsed) return { result: parsed.error, kind: null };
-  const lesson = noteStudyLesson(parsed.text);
+  const nudge = diaryNudge();
+  if (isStayNote(parsed.text) && nudge && !flags.diaryAsked) {
+    flags.diaryAsked = true;
+    return { result: nudge, kind: null };
+  }
+  const text = diaryEntry(parsed.text, actionsThisTick(tick));
+  const lesson = noteStudyLesson(text);
   publish(
     makeEvent<Extract<WorldEvent, { kind: "diary" }>>(
       "diary",
       {
         entryId: randomUUID(),
-        body: parsed.text,
+        body: text,
         moodWord: optionalWord(args.mood_word),
         happiness: optionalRating(args.happiness),
         curiosity: optionalRating(args.curiosity),
