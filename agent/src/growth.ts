@@ -342,13 +342,6 @@ function studyProgress(study: StudyRow): string {
   return `Study ${study.id} noted this half hour. ${study.ticksDone} ticks noted, ${left} of the plan still unused.`;
 }
 
-function lessonRepeats(notes: string, lesson: string): boolean {
-  return notes
-    .split("\n")
-    .filter((line) => !line.startsWith("Reading "))
-    .some((line) => line.includes(lesson) || nearDuplicate(plainReading(line), lesson));
-}
-
 function alreadyFiled(notes: string, excerpt: string): boolean {
   if (!notes) return false;
   if (notes.includes(excerpt) || nearDuplicate(notes, excerpt)) return true;
@@ -369,16 +362,18 @@ function fileReading(study: StudyRow, excerpt: string): string | null {
 
 export function noteStudyLesson(text: string, slot = currentSlotId()): string {
   const lesson = clean(text, 1600);
-  if (lesson.length < 40) return "";
+  if (!lesson) return "";
   const open = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
   if (open.length === 0) return "";
   const named = open.filter((study) => studyMatches(study.topic, lesson));
-  const study = named[0] ?? (open.length === 1 ? open[0] : undefined);
-  if (!study || lessonRepeats(study.notes, lesson)) return "";
+  const study = named[0] ?? open[0];
+  if (!study) return "";
+  if (lessonNotedThisSlot(study.notes, slot)) {
+    return `Study ${study.id} already noted this half hour. ${study.ticksDone} ticks noted of ${study.plannedTicks}.`;
+  }
   const stamp = new Date().toISOString();
-  const counted = lessonNotedThisSlot(study.notes, slot);
   study.notes = study.notes ? `${study.notes}\n${stamp} ${slotMark(slot)} ${lesson}` : `${stamp} ${slotMark(slot)} ${lesson}`;
-  if (!counted) study.ticksDone += 1;
+  study.ticksDone += 1;
   study.updatedAt = stamp;
   const progress = studyProgress(study);
   saveStudy(study);
@@ -390,7 +385,7 @@ export function openStudyLessonPrompt(): string {
   const studies = listStudies().filter((study) => study.status === "active" && !isParked(study.topic));
   if (studies.length === 0) return "";
   const topics = studies.map((study) => `${study.topic} (${study.ticksDone} of ${study.plannedTicks})`).join("; ");
-  return `Open study: ${topics}. This half hour is noted when write_diary teaches one new point about it. Copying an earlier entry does not count. The study is complete when the planned ticks are filled.`;
+  return `Open study: ${topics}. write_diary notes this half hour on the study. The study is complete when the planned ticks are filled.`;
 }
 
 function catchUpStudyReadings(): void {

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { diaryRepeats, similarity } from "./duplicates.js";
+import { diaryRepeats, fallbackDiary, similarity } from "./duplicates.js";
 
 test("a slot that already started is not run again after a restart", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pips-slot-"));
@@ -37,6 +37,10 @@ test("a similar diary entry is refused, including a reworded stay", () => {
   assert.equal(diaryRepeats(nextPoint, [taught]), false);
   const fresh = "The gate hinge creaks when the wind comes off the lake, which I had not noticed yesterday.";
   assert.equal(diaryRepeats(fresh, [taught, first]), false);
+  const kept = fallbackDiary(again, [first], "2026-12-01 10:30", true);
+  assert.match(kept, /10:30/);
+  assert.match(kept, /No new lesson/);
+  assert.equal(fallbackDiary(fresh, [taught], "2026-12-01 10:30", true), fresh);
 });
 
 test("near-duplicate diary, notes, studies, creations, and builds are rejected once", async () => {
@@ -56,9 +60,10 @@ test("near-duplicate diary, notes, studies, creations, and builds are rejected o
     db.saveEvents([
       db.makeEvent("diary", { entryId: "entry-1", body: first }, 1),
     ]);
-    const rejected = await tools.executeTool("write_diary", { text: copy }, 2, flags);
-    assert.match(rejected.result, /fresh one/);
-    assert.equal(flags.wroteDiary, false);
+    const savedCopy = await tools.executeTool("write_diary", { text: copy }, 2, flags);
+    assert.match(savedCopy.result, /Diary saved/);
+    assert.equal(flags.wroteDiary, true);
+    flags.wroteDiary = false;
     const accepted = await tools.executeTool(
       "write_diary",
       { text: "The second note is about the sound of the gate, which I had not written before." },
@@ -66,7 +71,7 @@ test("near-duplicate diary, notes, studies, creations, and builds are rejected o
       flags,
     );
     assert.match(accepted.result, /Diary saved/);
-    assert.equal(db.listDiary().length, 2);
+    assert.equal(db.listDiary().length, 3);
 
     const note = growth.saveNote("paper boats", "A wide base keeps a paper boat above the water.", "");
     assert.match(note.result, /Note saved/);

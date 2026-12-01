@@ -34,6 +34,11 @@ export function isStayNote(text: string): boolean {
   return contentWords(next).length < 8;
 }
 
+export function fallbackDiary(body: string, earlier: string[], slot: string, studyOpen: boolean): string {
+  if (!diaryRepeats(body, earlier) && !(studyOpen && isStayNote(body))) return body;
+  return studyOpen ? `${slot}. No new lesson this half hour.` : `${slot}. Nothing new since the last note.`;
+}
+
 export function diaryRepeats(text: string, earlier: string[]): boolean {
   const next = normalize(text);
   if (!next) return false;
